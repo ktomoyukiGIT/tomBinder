@@ -1,0 +1,67 @@
+/* 青空文庫形式の注記の見た目（Mac 版と Android 版で共有。2026-11-27）。
+   aozora.js が描くプレビュー・通し読み・縦書きのタブの中身に使う。
+   ui/ が元で、Android 版へはビルドの前に mobile/ui/ へ写す（aozora.js と同じ。mobile の tauri.conf.json）。
+   style.css より前に読み込む。字体・色が版で違うもの（改ページの印・外字・割注）は、それぞれの style.css に置く */
+
+/* 行頭の地付き・字上げ・中央揃え */
+.rp.al-end { text-align: end; }
+.rp.al-center { text-align: center; }
+/* 文字列の末尾の地付き・字上げ（本文［＃地付き］署名）：後ろの部分を同じ行の地に。入らなければ次の行の地に */
+.rp.chi-line { display: flow-root; }
+.rp .chi-end { float: right; text-indent: 0; }
+.rp.note { font-size: 0.9em; }
+.rp.block:has(.pgbreak) { border-left: 2px dashed var(--muted); padding-left: 0.6em; margin-left: 0.6em; }
+/* 区切り線・傍点・傍線・太字・斜体・縦中横・見出し・文字の大小 */
+.rp .hrule { display: inline-block; width: 0; height: 8em; border-left: 1px solid currentColor; vertical-align: middle; }
+.em-sesame { -webkit-text-emphasis: filled sesame; text-emphasis: filled sesame; }
+.em-wsesame { -webkit-text-emphasis: open sesame; text-emphasis: open sesame; }
+.em-dot { -webkit-text-emphasis: filled circle; text-emphasis: filled circle; }
+.em-wdot { -webkit-text-emphasis: open circle; text-emphasis: open circle; }
+.em-tri { -webkit-text-emphasis: filled triangle; text-emphasis: filled triangle; }
+.em-wtri { -webkit-text-emphasis: open triangle; text-emphasis: open triangle; }
+.em-dcircle { -webkit-text-emphasis: filled double-circle; text-emphasis: filled double-circle; }
+.em-bull { -webkit-text-emphasis: open double-circle; text-emphasis: open double-circle; }
+.em-x { -webkit-text-emphasis: "×"; text-emphasis: "×"; }
+.ul, .ul2, .ul-dot, .ul-dash { -webkit-box-decoration-break: clone; box-decoration-break: clone; padding-right: 1px; }
+.ul { border-right: 1px solid currentColor; }
+.ul2 { border-right: 3px double currentColor; }
+.ul-dot { border-right: 1px dotted currentColor; }
+.ul-dash { border-right: 1px dashed currentColor; }
+.ul-wave { text-decoration: underline wavy; text-underline-position: right; }
+.b { font-weight: 700; }
+.i { font-style: italic; }
+.tcy { -webkit-text-combine: horizontal; text-combine-upright: all; }
+.hd { font-weight: 600; font-size: 1.1em; }
+.sz-s1 { font-size: 0.85em; } .sz-s2 { font-size: 0.72em; } .sz-s3 { font-size: 0.6em; }
+.sz-l1 { font-size: 1.2em; } .sz-l2 { font-size: 1.4em; } .sz-l3 { font-size: 1.6em; }
+
+/* 2026-11-17に足した注記：上付き・下付き・返り点・罫囲み・横組み・左のルビと傍点・傍線・「ママ」の注記・図と章の枠 */
+.sup, .sub, .kaeri, .okuri { font-size: 0.6em; line-height: 1; }
+.sup, .okuri { vertical-align: super; }
+.sub, .kaeri { vertical-align: sub; }
+.kakomi { border: 1px solid currentColor; padding: 0.05em; }
+.yoko { display: inline-block; writing-mode: horizontal-tb; text-combine-upright: none; }
+.em-sesame.left, .em-wsesame.left, .em-dot.left, .em-wdot.left, .em-tri.left, .em-wtri.left, .em-dcircle.left, .em-bull.left, .em-x.left {
+  -webkit-text-emphasis-position: under left; text-emphasis-position: under left;
+}
+.ul.left, .ul2.left, .ul-dot.left, .ul-dash.left { border-right: none; border-left-width: 1px; border-left-color: currentColor; padding-left: 1px; }
+.ul.left { border-left-style: solid; } .ul2.left { border-left: 3px double currentColor; } .ul-dot.left { border-left-style: dotted; } .ul-dash.left { border-left-style: dashed; }
+.ul-wave.left { text-underline-position: left; }
+ruby.rleft { ruby-position: under; -webkit-ruby-position: after; }
+ruby.rnote rt { color: var(--muted); }
+.rp.blk-yoko { writing-mode: horizontal-tb; }
+.rp.blk-kakomi { border-top: 1px solid currentColor; border-bottom: 1px solid currentColor; padding-block: 0.3em; }
+.rp.blk-kakomi.blk-first { border-right: 1px solid currentColor; padding-right: 0.3em; }
+.rp.blk-kakomi.blk-last { border-left: 1px solid currentColor; padding-left: 0.3em; }
+.rp .nfig, .rp .nchap { display: inline-block; font: 11px/1.4 -apple-system, sans-serif; color: var(--muted); border: 1px dashed currentColor; border-radius: 3px; padding: 0.4em 0.2em; }
+.rp .nchap { border-style: solid; }
+
+/* 地付き揃え（SoraEPUB の拡張注記、2026-11-17）：まとまり（1行なら段落）を地に寄せ、行頭をそろえる。上は最低2字あける */
+.chisoroe-blk, .rp.chisoroe {
+  inline-size: -webkit-fit-content; inline-size: fit-content;
+  max-inline-size: calc(100% - 2em);
+  margin-inline-start: auto;
+}
+.chisoroe-blk .rp { text-align: start; }
+/* 図・章扉の画像の名前が決まり（英数字と _ - .）に合わないとき */
+.rp .nfig.bad, .rp .nchap.bad { color: #c0392b; border-color: #c0392b; }

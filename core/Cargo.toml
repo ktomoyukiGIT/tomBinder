@@ -1,0 +1,11 @@
+[package]
+name = "tombinder-core"
+version = "0.9.0"
+description = "tomBinder の中心部（ページの形・変換・保存・結合）。Mac 版と Android 版で共有する"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+roxmltree = "0.20"

@@ -1,0 +1,13 @@
+src-tauri/target/
+src-tauri/gen/
+.DS_Store
+samples/
+検証/
+dist/
+core/target/
+mobile/src-tauri/target/
+mobile/ui/aozora.js
+mobile/ui/conflict.js
+mobile/ui/annot_core.js
+mobile/ui/lines.js
+mobile/ui/aozora.css

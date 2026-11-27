@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <title>tomBinder</title>
+  <link rel="stylesheet" href="aozora.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>tomBinder</h1>
+    <nav>
+      <button id="nav-shelf" class="tab">本棚</button>
+      <button id="nav-ocr" class="tab">一括OCR</button>
+    </nav>
+  </header>
+
+  <!-- 本棚：本の保存先にある本の一覧 -->
+  <main id="view-shelf" class="view" hidden>
+    <div class="row">
+      <h2 class="vt">本棚</h2>
+      <span id="shelf-dir" class="path"></span>
+      <button id="btn-shelf-open" class="ghost small push" title="自炊画像のフォルダ（中に処理データがあれば続きから）か、本のフォルダを開く（⌘O）">開く…</button>
+      <button id="btn-shelf-reload" class="ghost small">更新</button>
+    </div>
+    <div id="shelf-msg" class="note inline" hidden></div>
+    <div id="shelf-list" class="shelf"></div>
+    <div id="shelf-empty" class="note" hidden>本がまだありません。「開く…」か「一括OCR」で自炊画像のフォルダを選ぶと、ここに並びます。処理データはそのフォルダの中の _tomBinder に作ります。</div>
+  </main>
+
+  <!-- ページ一覧（5.1） -->
+  <main id="view-book" class="view wide" hidden>
+    <div class="row bar">
+      <button id="btn-book-back" class="ghost small">← 本棚</button>
+      <h2 id="book-title" class="vt"></h2>
+      <button id="btn-book-meta" class="ghost small" title="書名と著者を直す（書き出したテキストの1行目・2行目になる）">書名・著者…</button>
+      <span id="book-count" class="note inline"></span>
+      <div class="seg push" id="book-filter">
+        <button data-f="all" class="on">すべて</button>
+        <button data-f="未確認">未確認</button>
+        <button data-f="確認済み">確認済み</button>
+        <button data-f="flag" title="Android などで「読み直す」「OCRし直す」の印を付けたページ">印あり</button>
+      </div>
+      <button id="btn-book-ocr" class="ghost small" hidden title="まだOCRしていないページ（失敗したページを含む）をOCRする">未OCRのページをOCR</button>
+      <button id="btn-book-cancel" class="ghost small" hidden>中断</button>
+      <button id="btn-book-ruby" class="ghost small" hidden>ルビを読む</button>
+      <button id="btn-book-reread" class="ghost small" hidden title="「読み直す」の印の行をまとめて読み直し、候補を行の下に出す（Android でも選べる）">印の行を読み直す</button>
+      <button id="btn-book-reocr" class="ghost small" hidden title="「OCRし直す」の印のページをOCRし直す（そのページの修正は消える）">印のページをOCRし直す</button>
+      <button id="btn-book-rules" class="ghost small" title="この本の規則（OCRの読み違いを本ごとに直す置き換え）を確かめる・足す・消す">本の規則</button>
+      <button id="btn-book-read" class="ghost small" title="1冊分を縦書きで通して読む">通し読み</button>
+      <button id="btn-book-export" class="ghost small" title="青空文庫形式（UTF-8）のテキストに書き出す（⇧⌘E）">書き出し…</button>
+    </div>
+    <div id="book-msg" class="note inline" hidden></div>
+    <div id="book-grid" class="grid"></div>
+  </main>
+
+  <!-- 対照編集（5.2） -->
+  <main id="view-edit" class="view full" hidden>
+    <div class="row bar ed-bar">
+      <button id="ed-back" class="ghost small" title="ページ一覧へ（Esc）">← 一覧</button>
+      <button id="ed-prev" class="ghost small" title="前のページ（⌘[）">◀</button>
+      <span id="ed-pageno" class="pageno"></span>
+      <button id="ed-next" class="ghost small" title="次のページ（⌘]）">▶</button>
+      <span id="ed-orig" class="path"></span>
+      <button id="ed-reocr-flag" class="flag-tag" hidden title="押すと印を外す"></button>
+      <button id="ed-status" class="status-btn push" title="未確認／確認済みを切り替え"></button>
+      <button id="ed-done-next" class="small" title="確認済みにして次へ（⌘↵）">確認済みにして次へ</button>
+      <span id="ed-save" class="save-state"></span>
+    </div>
+    <div class="ed-body">
+      <section class="ed-left">
+        <div class="ed-tools">
+          <div class="seg" id="ed-viewmode">
+            <button data-v="img" class="on" title="画像と行の枠（⌘T で切り替え）">画像</button>
+            <button data-v="tate" title="このページを縦書きで見る（⌘T で切り替え）">縦書き</button>
+          </div>
+          <div class="seg" id="ed-zoommode">
+            <button data-z="page" class="on" title="ページ全体">全体</button>
+            <button data-z="width" title="幅に合わせる">幅</button>
+          </div>
+          <button id="ed-zoom-out" class="ghost small" title="縮小（⌘−）">−</button>
+          <button id="ed-zoom-in" class="ghost small" title="拡大（⌘＋）">＋</button>
+          <button id="ed-hideframes" class="ghost small" title="枠を隠して画像の字を見やすくする（⇧⌘H）">枠を隠す</button>
+          <button id="ed-frame" class="ghost small" title="行の枠を直す：空いたところをドラッグで足す・取っ手で大きさ・⌥クリックで分ける・⌫で消す（⌥⌘F）">枠を直す</button>
+          <span id="ed-frame-bar" class="frame-bar" hidden>
+            <button id="fr-split" class="ghost small" title="選んだ枠を分ける（枠の上で⌥クリックでも）">分ける</button>
+            <button id="fr-merge" class="ghost small" title="⇧クリックで選んだ行の枠を1つにまとめる">まとめる</button>
+            <button id="fr-del" class="ghost small" title="選んだ行（枠）を消す（⌫）">消す</button>
+            <button id="fr-undo" class="ghost small" title="枠の操作を取り消す（⌥⌘Z）">戻す</button>
+            <span id="fr-hint" class="note inline"></span>
+          </span>
+          <span class="legend" id="ed-legend" hidden>
+            <i class="lg body"></i>本文 <i class="lg head"></i>見出し <i class="lg wari"></i>割注 <i class="lg other"></i>柱など
+            <i class="lg low"></i>自信度低 <i class="lg mark"></i>読まない領域 <i class="lg brk"></i>改行
+          </span>
+        </div>
+        <div id="ed-imgpane" class="ed-imgpane">
+          <div id="ed-stage" class="ed-stage">
+            <img id="ed-img" alt="" draggable="false" />
+            <svg id="ed-svg" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="none"></svg>
+          </div>
+        </div>
+        <div id="ed-preview" class="ed-preview" hidden></div>
+      </section>
+      <section class="ed-right">
+        <div class="ed-tools">
+          <span id="ed-summary" class="note inline"></span>
+          <button id="ed-ruby-all" class="ghost small" title="読み取ったルビのうち、まだ本文にないものをすべて入れる">ルビをすべて入れる</button>
+          <button id="ed-wide-btn" class="ghost small" title="選んだ行を広い入力欄で編集する（⌘E）">広げる</button>
+        </div>
+        <div id="ed-annot" class="ed-tools ed-annot">
+          <span class="grp">
+            <button data-a="ruby" class="ghost small" title="ルビ：選んだ文字を ｜親文字《》 にする（⌘J）">ルビ</button>
+            <button data-a="bouten" class="ghost small" title="傍点：［＃傍点］…［＃傍点終わり］（⌘D）">傍点</button>
+            <button data-a="bousen" class="ghost small" title="傍線：［＃傍線］…［＃傍線終わり］">傍線</button>
+            <button data-a="bold" class="ghost small" title="太字：［＃太字］…［＃太字終わり］">太字</button>
+            <button data-a="tcy" class="ghost small" title="縦中横：［＃縦中横］…［＃縦中横終わり］">縦中横</button>
+            <button data-a="small" class="ghost small" title="１段階小さな文字：［＃１段階小さな文字］…［＃小さな文字終わり］">小さく</button>
+            <button data-a="gaiji" class="ghost small" title="外字：※［＃「説明」、U+符号位置］。選んだ文字が説明になる">外字</button>
+            <button data-a="deco" class="ghost small" title="ほかの文字飾り（白ゴマ傍点・二重傍線・斜体・大きな文字・見出しなど）と区切り線">その他▾</button>
+          </span>
+          <span class="grp">
+            <button data-a="wari" class="ghost small" title="割注：［＃割り注］…［＃割り注終わり］（小さな字の2行で行の中に入る）">割注</button>
+            <button data-a="warinl" class="ghost small" title="割注の中の改行：［＃改行］（右の行と左の行の境目。なければ半分で折る）">割注改行</button>
+          </span>
+          <span class="grp">
+            <button data-a="indent" class="ghost small" title="カーソルの位置に ［＃n字下げ］（字数を選ぶ。行の頭なら、この行から新しい段落）">字下げ▾</button>
+            <button data-a="chitsuki" class="ghost small" title="カーソルの位置に ［＃地付き］（行の頭なら、この行から新しい段落。途中なら、そこから後ろを地に）">地付き</button>
+            <button data-a="raise" class="ghost small" title="カーソルの位置に ［＃地からn字上げ］（地寄せ。字数を選ぶ。行の頭なら、この行から新しい段落）">字上げ▾</button>
+            <button data-a="center" class="ghost small" title="カーソルの位置に ［＃中央揃え］（行の頭なら、この行から新しい段落）">中央</button>
+            <button data-a="tail" class="ghost small" title="カーソルの位置に ［＃地付き］［＃地からn字上げ］：行の後ろの部分（署名・日付など）だけを地に寄せる">末尾▾</button>
+          </span>
+          <span class="grp">
+            <button data-a="range" class="ghost small" title="選んだ行（⇧クリック・⇧↑↓で数行）を ［＃ここから…］…［＃ここで…終わり］ で囲む（範囲の字下げ・地付き・字上げなど）">範囲▾</button>
+          </span>
+          <span class="grp">
+            <button data-a="pagebreak" class="ghost small" title="カーソルの位置に ［＃改ページ］（書き出しでは独立した1行になる）">改ページ</button>
+            <button data-a="chapfig" class="ghost small" title="章（目次の項目）・章扉・図（挿絵）とキャプション・ページの左右中央">章・図▾</button>
+          </span>
+        </div>
+        <div id="ed-lines" class="ed-lines"></div>
+        <div id="ed-wide" class="ed-wide" hidden>
+          <div class="ed-wide-head">
+            <span id="ed-wide-no" class="pageno"></span>
+            <span class="note inline">Enter：次の行　⇧Enter：前の行　Esc：入力欄から抜ける</span>
+          </div>
+          <div id="ed-wide-box"><textarea id="ed-wide-text" rows="4" spellcheck="false" placeholder="行を選ぶと、ここで広げて編集できます"></textarea></div>
+        </div>
+        <div id="ed-empty" class="note pad" hidden></div>
+      </section>
+    </div>
+  </main>
+
+  <!-- 通し読み（5.3） -->
+  <main id="view-read" class="view full" hidden>
+    <div class="row bar ed-bar">
+      <button id="rd-back" class="ghost small" title="ページ一覧へ（Esc）">← 一覧</button>
+      <h2 id="rd-title" class="vt"></h2>
+      <span id="rd-info" class="note inline"></span>
+      <span class="push"></span>
+      <button id="rd-smaller" class="ghost small" title="文字を小さく">小</button>
+      <button id="rd-larger" class="ghost small" title="文字を大きく">大</button>
+      <button id="rd-reload" class="ghost small" title="ページのデータを読み直す">更新</button>
+      <button id="rd-export" class="small" title="青空文庫形式（UTF-8）のテキストに書き出す">書き出し…</button>
+    </div>
+    <div id="rd-msg" class="rd-msg" hidden></div>
+    <div id="rd-body" class="rd-body"></div>
+  </main>
+
+  <!-- 一括OCR（段階2） -->
+  <main id="view-ocr" class="view" hidden>
+    <section id="engine" class="card">
+      <div id="engine-status">OCRエンジンを確認中…</div>
+      <div class="row engine-row">
+        <button id="btn-engine" class="ghost small" title="エンジンパック（zip）を選んで入れる">OCRエンジンを入れる…</button>
+        <button id="btn-settings" class="ghost small" title="設定（⌘,）">設定…</button>
+        <span id="engine-progress" class="note inline"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>1. 画像フォルダ（か PDF）を選ぶ</h2>
+      <div class="row">
+        <button id="btn-pick">フォルダを選ぶ…</button>
+        <button id="btn-pick-pdf" class="ghost" title="自炊した PDF のページを画像にして、PDF と同じ場所の「PDF の名前」のフォルダに書き出し、そのフォルダを選ぶ（OCRエンジンが要る）">PDF を選ぶ…</button>
+        <span id="source-path" class="path">（未選択）</span>
+      </div>
+      <div id="source-info" class="note"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. 一括OCR</h2>
+      <div class="row">
+        <button id="btn-start" disabled>OCR開始</button>
+        <button id="btn-cancel" class="ghost" hidden>中断</button>
+      </div>
+      <div class="progress"><div id="bar"></div></div>
+      <div id="progress-text" class="note"></div>
+      <div id="result" class="result" hidden></div>
+      <details>
+        <summary>ログ</summary>
+        <pre id="log"></pre>
+      </details>
+    </section>
+  </main>
+
+  <dialog id="dlg-settings">
+    <form method="dialog">
+      <h2>設定</h2>
+      <label>NDLOCR-Lite の Python
+        <input id="set-python" type="text" spellcheck="false" />
+      </label>
+      <label>NDLOCR-Lite の src フォルダ（ocr.py の場所）
+        <input id="set-src" type="text" spellcheck="false" />
+      </label>
+      <label>本の保存先
+        <div class="row">
+          <input id="set-library" type="text" spellcheck="false" />
+          <button type="button" id="btn-pick-library" class="ghost">選ぶ…</button>
+        </div>
+      </label>
+      <div class="row end">
+        <button value="cancel" class="ghost">閉じる</button>
+        <button id="btn-save-settings" value="save">保存</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 食い違ったページの選択（段階8の③） -->
+  <dialog id="dlg-conflict">
+    <h2 id="cf-title">食い違ったページ</h2>
+    <div id="cf-body"></div>
+    <div class="row end"><button type="button" id="cf-close" class="ghost">閉じる</button></div>
+  </dialog>
+
+  <!-- 本全体の検索と置換（段階10③） -->
+  <dialog id="dlg-search">
+    <h2>検索と置換</h2>
+    <div class="row">
+      <div class="seg" id="sr-kind">
+        <button type="button" data-k="text" class="on">文字列</button>
+        <button type="button" data-k="pair" title="開き・閉じの組を、中身はそのままで別の組に（同じ行の中で対になっているものだけ）">括弧の対</button>
+      </div>
+    </div>
+    <div id="sr-text-fields" class="sr-fields">
+      <label>探す<input id="sr-from" autocomplete="off" spellcheck="false" /></label>
+      <label>置き換える文字列（空なら消す）<input id="sr-to" autocomplete="off" spellcheck="false" /></label>
+    </div>
+    <div id="sr-pair-fields" class="sr-fields" hidden>
+      <label>探す括弧 <span class="sr-pair"><input id="sr-po" placeholder="<" /> 中身 <input id="sr-pc" placeholder=">" /></span></label>
+      <label>置き換える括弧 <span class="sr-pair"><input id="sr-to-o" placeholder="〈" /> 中身 <input id="sr-to-c" placeholder="〉" /></span></label>
+    </div>
+    <div class="row sr-opts">
+      <label class="sr-ck"><input type="checkbox" id="sr-loose" checked /> 半角・全角を区別しない</label>
+      <label class="sr-ck"><input type="checkbox" id="sr-todo" /> 未確認のページだけ</label>
+      <span class="grow"></span>
+      <button type="button" id="sr-find">検索</button>
+    </div>
+    <div class="row"><div id="sr-summary" class="note"></div><span class="grow"></span><button type="button" id="sr-all" class="ghost small" hidden>すべて外す</button></div>
+    <div id="sr-list"></div>
+    <div class="row sr-opts">
+      <label class="sr-ck" title="未確認のページ（これから取り込むページを含む）と、行の読み直しの候補にも、同じ置き換えを効かせます"><input type="checkbox" id="sr-remember" /> この本の規則として覚える</label>
+      <span class="grow"></span>
+      <button type="button" id="sr-replace" disabled>置き換える</button>
+    </div>
+    <details id="sr-rules"><summary id="sr-rules-sum">この本の規則</summary><div id="sr-rules-list"></div></details>
+    <div class="row end"><button type="button" id="sr-close" class="ghost">閉じる</button></div>
+  </dialog>
+
+  <!-- この本の規則（2026-11-18） -->
+  <dialog id="dlg-rules">
+    <h2>この本の規則</h2>
+    <p class="note">未確認のページ（これから取り込むページ・OCRし直すページを含む）を開いたときと、行の読み直しの候補に効く置き換えです。確認済みのページには自動では当てません。確認済みのページにもあとから当てるときは「全ページに当てる…」（一覧で確かめてから置き換えます）。規則を消しても、すでに置き換えた文字は戻りません。</p>
+    <div id="rl-list"></div>
+    <h3>規則を足す</h3>
+    <div class="row">
+      <div class="seg" id="rl-kind">
+        <button type="button" data-k="text" class="on">文字列</button>
+        <button type="button" data-k="pair">括弧の対</button>
+      </div>
+    </div>
+    <div id="rl-text" class="sr-fields">
+      <label>置き換える文字列<input id="rl-from" autocomplete="off" spellcheck="false" /></label>
+      <label>置き換えたあと（空なら消す）<input id="rl-to" autocomplete="off" spellcheck="false" /></label>
+    </div>
+    <div id="rl-pair" class="sr-fields" hidden>
+      <label>置き換える括弧 <span class="sr-pair"><input id="rl-po" placeholder="<" /> 中身 <input id="rl-pc" placeholder=">" /></span></label>
+      <label>置き換えたあと <span class="sr-pair"><input id="rl-to-o" placeholder="〈" /> 中身 <input id="rl-to-c" placeholder="〉" /></span></label>
+    </div>
+    <div class="row"><div id="rl-msg" class="note"></div><span class="grow"></span><button type="button" id="rl-add">足す</button></div>
+    <div class="row end"><button type="button" id="rl-search" class="ghost">検索と置換で確かめる…</button><button type="button" id="rl-close" class="ghost">閉じる</button></div>
+  </dialog>
+
+  <!-- 書名・著者（書き出しの1行目・2行目） -->
+  <dialog id="dlg-meta">
+    <h2>書名・著者</h2>
+    <p class="note">書き出したテキストの1行目（書名）と2行目（著者）になります。著者が空なら、その行は省きます。</p>
+    <div class="sr-fields">
+      <label>書名<input id="meta-title" autocomplete="off" spellcheck="false" /></label>
+      <label>著者<input id="meta-author" autocomplete="off" spellcheck="false" /></label>
+    </div>
+    <div class="row"><div id="meta-msg" class="note"></div><span class="grow"></span><button type="button" id="meta-cancel" class="ghost">やめる</button><button type="button" id="meta-save">保存</button></div>
+  </dialog>
+
+  <footer>OCR：NDLOCR-Lite（国立国会図書館 NDLラボ／CC BY 4.0）</footer>
+
+  <script src="aozora.js"></script>
+  <script src="main.js"></script>
+  <script src="conflict.js"></script>
+  <script src="shelf.js"></script>
+  <script src="annot_core.js"></script>
+  <script src="lines.js"></script>
+  <script src="editor.js"></script>
+  <script src="ed_image.js"></script>
+  <script src="ed_lines.js"></script>
+  <script src="ed_annot.js"></script>
+  <script src="ed_preview.js"></script>
+  <script src="ed_save.js"></script>
+  <script src="ed_tools.js"></script>
+  <script src="frames.js"></script>
+  <script src="reader.js"></script>
+  <script src="search.js"></script>
+  <script src="menu.js"></script>
+</body>
+</html>
