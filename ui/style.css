@@ -127,7 +127,9 @@ body.editing footer { display: none; }
 .ed-left, .ed-right { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .ed-left { flex: 1 1 50%; border-right: 1px solid var(--line); }
 .ed-right { flex: 1 1 50%; }
-.ed-tools { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; flex: none; }
+.ed-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); font-size: 12px; flex: none; }
+/* 帯のボタンは縮めず折り返さない（狭いときは、ボタンのまとまりごと次の行へ送る） */
+.ed-tools > button, .ed-tools > .seg, .seg button { flex: none; white-space: nowrap; }
 .legend { color: var(--muted); font-size: 11px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .lg { display: inline-block; width: 12px; height: 9px; border: 2px solid; margin-left: 6px; }
 .lg.body { border-color: var(--blue); }
@@ -358,7 +360,8 @@ button.ghost.on { background: var(--accent); color: #fff; }
 
 /* 行の枠を手で直す（段階9） */
 #ed-frame.on { background: #b5179e; color: #fff; border-color: #b5179e; }
-.frame-bar { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.frame-bar { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; flex: 1 1 280px; min-width: 0; }
+.frame-bar button { flex: none; white-space: nowrap; }
 .frame-bar[hidden] { display: none; }
 .ed-stage.framing svg { cursor: crosshair; }
 .ed-stage.framing #ed-svg g.sel { cursor: move; }

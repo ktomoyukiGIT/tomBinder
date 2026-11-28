@@ -17,7 +17,9 @@
 ## 文書
 - `01_仕様書.md`：今の仕様（決まっていることだけ。1〜6章が目的・構成・データ・画面・書き出し、7〜12章が取り込み・対照編集の補助・注記・検索と規則・Android 版・食い違い、13章が SoraEPUB との連携）。決めたこと・作ったものは Claude が今の形に直して書く（経緯や日付は書かない）
 - `04_開発ログ.md`：日付ごとの記録。Claude が直接書き足す。**ファイル名の「グ」は NFD**（濁点が別の文字）なので、`ls` で実際の名前を取ってから開く
-- `docs/使い方.md`：初めての人向けの使い方。画面や操作を変えたら合わせて直す
+- `docs/manual/`：初めての人向けのマニュアル（章ごとのファイル。目次は README.md）。画面や操作を変えたら合わせて直す。画面写真は作り物の「試しの本」（`scripts/make_sample_book.py`）で撮る（撮り方は `docs/manual/img/README.md`）。マニュアルを直したら `python3 scripts/make_manual.py` で、1つにまとめた HTML・PDF（docs/manual/tomBinder-manual.*）も作り直してコミットする
+- `docs/使い方.md`：短い手引き。マニュアルと食い違わないように直す
+- `docs/index.html`・`docs/.nojekyll`：公開用リポジトリの GitHub Pages（main の /docs）の入り口。https://ktomoyukigit.github.io/tomBinder/ からマニュアルの HTML・PDF へ。Pages に出るのは公開用リポジトリを新しくしたときだけ
 - `05_SoraEPUB注記連携仕様.md`：SoraEPUB に渡す注記の決まり（利用者が SoraEPUB 側で作ったもの）。書き出しや注記を変えるときは合っているか確かめる
 - 文書は長いので、必要な章だけを読む（`grep -n '^## '` で章を探す）
 
@@ -26,7 +28,7 @@
 - `src-tauri/`：Mac 版（OCR・行の読み直し・ルビの読み取りは Python の NDLOCR-Lite を呼ぶ）
 - `ui/`：Mac 版の画面（素の JavaScript）。対照編集は `editor.js` と `ed_*.js`（役割ごと。並びは editor.js の先頭に）。`aozora.js` は青空文庫形式の注記の描画（プレビュー・通し読み）、`annot_core.js` は注記の入れ方、`lines.js` は行のつながり・ルビ・数行の選択の決まり、`aozora.css` は注記の見た目（どれも Android 版と共有）
 - `mobile/`：Android 版。`mobile/src-tauri`（Rust）と `mobile/ui`（画面）
-- `scripts/`：read_lines.py・read_ruby.py（アプリに埋め込む）、エンジンの準備、check_ui.mjs（画面の確認）
+- `scripts/`：read_lines.py・read_ruby.py（アプリに埋め込む）、エンジンの準備、check_ui.mjs（画面の確認）、make_sample_book.py（マニュアルの写真用の試しの本）、make_manual.py（マニュアルの HTML・PDF）
 - `samples/`・`検証/`：試しの画像と OCR の結果（git には入れない）
 
 ## 確かめ方

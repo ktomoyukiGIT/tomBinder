@@ -1,6 +1,8 @@
 # tomBinder
 
-**バージョン 0.9.0（公開ベータ）**：作者は Intel Mac（macOS Sequoia）と Android の実機で使っています。Apple Silicon の Mac ではまだ確かめていません。配布用のアプリ・エンジンパックは、まだ用意していません（ソースから作ります。`docs/使い方.md`）。
+**バージョン 0.9.0（公開ベータ）**：作者は Intel Mac（macOS Sequoia）と Android の実機で使っています。Apple Silicon の Mac ではまだ確かめていません。配布用のアプリ・エンジンパックは、まだ用意していません（ソースから作ります。[マニュアル](docs/manual/README.md)の「入れる」）。
+
+**マニュアル**：[https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.html](https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.html)（ウェブで読む。[PDF](https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.pdf)）
 
 自炊した本（主に縦書きの日本語）の画像を OCR し、画像と見比べながら直して、1冊分の**青空文庫形式のテキスト**に組み立てる Mac 用アプリです。出先で確認・修正するための Android 版もあります。
 
@@ -26,6 +28,8 @@ tomBinder は電子書籍を作るアプリではなく、電子書籍の**元�
 - Android 版：Android Studio（SDK・NDK）、Android 実機
 
 ## 使い方（開発版）
+
+使い方は [マニュアル](docs/manual/README.md) にあります。ここでは、ソースから動かす・作る方法だけを書きます。
 
 ```bash
 cd src-tauri
@@ -60,7 +64,8 @@ node scripts/check_ui.mjs   # 画面の JavaScript・CSS の確かめ
 
 ## 文書
 
-- `docs/使い方.md`：使い方（初めての人向け。入れ方・本の作り方・対照編集・書き出し）
+- [`docs/manual/`](docs/manual/README.md)：マニュアル（初めての人向け。入れ方から1冊を書き出すまで、キーの一覧、よくある質問）。1つにまとめた [HTML](docs/manual/tomBinder-manual.html)・[PDF](docs/manual/tomBinder-manual.pdf) もある
+- [`docs/使い方.md`](docs/使い方.md)：短い手引き（流れをざっと知りたいとき）
 - `01_仕様書.md`：今の仕様
 - `05_SoraEPUB注記連携仕様.md`：SoraEPUB に渡す注記の決まり（第1版）
 - `CLAUDE.md`：AI（Claude Code）と開発するときの作業の決まり

@@ -46,6 +46,12 @@ function frameHint(text) {
     (FR.split
       ? "区切りの位置をクリック（⇧で向きを変える・Escでやめる）"
       : "空いたところをドラッグで足す・取っ手で大きさ・⌥クリックで分ける・⌫で消す");
+  frameButtons();
+}
+
+/** 帯のボタン（分ける・まとめる・消す・戻す）が使えるか。行を選び直すたびに合わせる */
+function frameButtons() {
+  if (!$("fr-undo")) return;
   $("fr-undo").disabled = !FR.undo.length || FR.busy;
   const sel = ED.page && ED.sel >= 0;
   $("fr-split").disabled = !sel || FR.busy;
@@ -68,6 +74,7 @@ function frameDecorate() {
   if (!svg) return;
   svg.querySelector(".fr-deco")?.remove();
   if (!FR.on || !ED.page) return;
+  frameButtons(); // 行を選び直したとき（selectLine から呼ばれる）にボタンも合わせる
   const g = svgEl("g", { class: "fr-deco" });
   const s = ED.zoom.scale || 1;
   const l = ED.page.lines[ED.sel];

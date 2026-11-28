@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tomBinder</title>
+<meta name="description" content="自炊した本の画像を OCR し、画像と見比べて直して、青空文庫形式のテキストに組み立てる Mac 用アプリ">
+<style>
+:root { --bg: #fbfaf7; --fg: #23211d; --muted: #6b665d; --line: #dcd7cc; --accent: #2f5d8a; --card: #fffdf9; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #1c1b19; --fg: #e8e4dc; --muted: #a39d92; --line: #3b3833; --accent: #8fb6dd; --card: #24221f; }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font-family: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+  font-size: 16px; line-height: 1.85;
+}
+main { max-width: 720px; margin: 0 auto; padding: 40px 16px 64px; }
+h1 { font-size: 2em; margin: 0 0 0.2em; }
+.lead { margin: 0 0 1.6em; }
+.muted { color: var(--muted); font-size: 0.9em; }
+a { color: var(--accent); }
+.cards { display: grid; gap: 12px; margin: 1.6em 0; }
+.card {
+  display: block; padding: 14px 18px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card); text-decoration: none; color: var(--fg);
+}
+.card:hover { border-color: var(--accent); }
+.card b { color: var(--accent); font-size: 1.05em; }
+.card span { display: block; color: var(--muted); font-size: 0.9em; }
+footer { margin-top: 3em; padding-top: 1em; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.85em; }
+</style>
+</head>
+<body>
+<main>
+  <h1>tomBinder</h1>
+  <p class="lead">自炊した本（主に縦書きの日本語）の画像を OCR し、画像と見比べながら直して、1冊分の青空文庫形式のテキストに組み立てる Mac 用アプリです。出先で確かめ・直しができる Android 版もあります。</p>
+  <p class="muted">公開ベータ（0.9）です。電子書籍を作るアプリではなく、電子書籍の元になるテキストを組み立てるアプリです。</p>
+
+  <div class="cards">
+    <a class="card" href="manual/tomBinder-manual.html"><b>マニュアル（HTML）</b><span>入れ方から1冊を書き出すまで。スマホでも読めます</span></a>
+    <a class="card" href="manual/tomBinder-manual.pdf"><b>マニュアル（PDF）</b><span>印刷や、手元に置いて読むときに（A4）</span></a>
+    <a class="card" href="https://github.com/ktomoyukiGIT/tomBinder"><b>ソースコード（GitHub）</b><span>アプリとエンジンパックは、ここからソースで作ります</span></a>
+  </div>
+
+  <footer>tomBinder（MIT License）／ OCR：<a href="https://github.com/ndl-lab/ndlocr-lite">NDLOCR-Lite</a>（国立国会図書館 NDLラボ、CC BY 4.0）</footer>
+</main>
+</body>
+</html>
