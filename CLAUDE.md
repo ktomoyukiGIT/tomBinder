@@ -28,7 +28,7 @@
 - `src-tauri/`：Mac 版（OCR・行の読み直し・ルビの読み取りは Python の NDLOCR-Lite を呼ぶ）
 - `ui/`：Mac 版の画面（素の JavaScript）。対照編集は `editor.js` と `ed_*.js`（役割ごと。並びは editor.js の先頭に）。`aozora.js` は青空文庫形式の注記の描画（プレビュー・通し読み）、`annot_core.js` は注記の入れ方、`lines.js` は行のつながり・ルビ・数行の選択の決まり、`aozora.css` は注記の見た目（どれも Android 版と共有）
 - `mobile/`：Android 版。`mobile/src-tauri`（Rust）と `mobile/ui`（画面）
-- `scripts/`：read_lines.py・read_ruby.py（アプリに埋め込む）、エンジンの準備、check_ui.mjs（画面の確認）、make_sample_book.py（マニュアルの写真用の試しの本）、make_manual.py（マニュアルの HTML・PDF）
+- `scripts/`：read_lines.py・read_ruby.py（アプリに埋め込む）、エンジンの準備、check_ui.mjs（画面の確認）、make_sample_book.py（マニュアルの写真用の試しの本）、make_manual.py（マニュアルの HTML・PDF）、make_icons.sh（アイコンを src-tauri/icons/src/ の SVG から作り直す）
 - `samples/`・`検証/`：試しの画像と OCR の結果（git には入れない）
 
 ## 確かめ方

@@ -75,7 +75,7 @@ node scripts/check_ui.mjs   # 画面の JavaScript・CSS の確かめ
 - tomBinder：MIT License（`LICENSE`）
 - OCR エンジン [NDLOCR-Lite](https://github.com/ndl-lab/ndlocr-lite)：国立国会図書館 NDLラボ、CC BY 4.0。このリポジトリには含みません。エンジンパックを作って配る場合は、NDLOCR-Lite のクレジットと、同梱のモデルのライセンス（DINOv3 ライセンスを含む）に従ってください
 - 依存している Rust のライブラリ（Tauri など）は、それぞれのライセンス（主に MIT・Apache-2.0。一部 MPL-2.0）に従います
-- アプリのアイコンは tomBinder のために作ったもので、MIT License に含みます
+- アプリのアイコンは tomBinder のために作ったもので、MIT License に含みます（元の SVG は `src-tauri/icons/src/`。`bash scripts/make_icons.sh` で各大きさを作り直せます）
 - 自炊画像・OCR の結果・書籍の本文は、このリポジトリに含めていません
 
 ## 使うときの注意
