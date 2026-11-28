@@ -1,5 +1,7 @@
 # tomBinder
 
+<p align="center"><img src="src-tauri/icons/src/icon.svg" width="200" alt="tomBinder のアイコン（リングのバインダーと赤ペンのチェック）"></p>
+
 **バージョン 0.9.0（公開ベータ）**：作者は Intel Mac（macOS Sequoia）と Android の実機で使っています。Apple Silicon の Mac ではまだ確かめていません。配布用のアプリ・エンジンパックは、まだ用意していません（ソースから作ります。[マニュアル](docs/manual/README.md)の「入れる」）。
 
 **マニュアル**：[https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.html](https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.html)（ウェブで読む。[PDF](https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.pdf)）
