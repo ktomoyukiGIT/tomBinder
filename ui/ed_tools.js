@@ -100,6 +100,8 @@ document.addEventListener("keydown", (e) => {
     gotoPage(ED.idx + (e.key === "ArrowRight" ? 1 : -1));
   } else if (e.key === "Escape" && !isTextField(document.activeElement)) {
     e.preventDefault();
-    backToList();
+    // 校正・検索の一覧から来ていれば、その一覧へ（trail.js）
+    if (window.trailActive && window.trailActive()) window.trailBack();
+    else backToList();
   }
 });

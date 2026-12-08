@@ -1,7 +1,7 @@
 // 本全体の検索（2026-11-17、仕様書10章）。Android は検索だけで、置き換えは Mac で。
 // 結果を押すと、そのページのエディタのタブでその行を選ぶ
 
-const SR = { kind: "text", hits: [], query: null, busy: false };
+const SR = { kind: "text", hits: [], query: null, busy: false, last: null };
 
 function srKind(k) {
   SR.kind = k;
@@ -12,6 +12,7 @@ function srKind(k) {
 for (const b of $("sr-kind").children) b.onclick = () => srKind(b.dataset.k);
 
 async function openSearch() {
+  SR.last = null;
   if (!(await goDeeper("search"))) return;
   setTitle("検索：" + BOOK.title);
   (SR.kind === "text" ? $("sr-from") : $("sr-po")).focus();
@@ -63,9 +64,24 @@ function srRender() {
     row.onclick = () => srOpen(h);
     list.append(row);
   }
+  srHere(list, SR.hits);
+}
+
+/** エディタから戻ったとき：さっきの箇所（直して消えたら、その次の箇所）を真ん中に出して印を付ける（校正の一覧でも使う） */
+function srHere(list, items) {
+  const f = SR.last;
+  SR.last = null;
+  if (!f) return;
+  const at = (h) => h.index * 1e6 + h.line * 1e3 + (h.start || 0);
+  const k = items.findIndex((h) => at(h) >= at(f));
+  const row = k < 0 ? null : list.children[k];
+  if (!row) return;
+  row.scrollIntoView({ block: "center" });
+  row.classList.add("here");
 }
 
 async function srOpen(h) {
+  SR.last = h; // 戻ったとき、一覧のこの箇所の所を出す（srHere）
   if (!(await goDeeper("edit"))) return;
   ED.tab = "text";
   await loadPageAt(h.index);

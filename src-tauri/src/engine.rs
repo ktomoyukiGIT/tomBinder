@@ -11,7 +11,8 @@
 //!   ndlocr-lite/src/     ocr.py とモデル
 //!   LICENSES/  README.txt
 //! ```
-//! これを `~/Library/Application Support/tomBinder/engine/` に展開し、設定の Python と src を合わせる。
+//! これを `settings::app_support()` の engine/（Mac は `~/Library/Application Support/tomBinder/engine/`）に展開し、
+//! 設定の Python と src を合わせる。
 
 use crate::settings::{self, Settings};
 use serde::{Deserialize, Serialize};
@@ -63,18 +64,31 @@ pub fn paths(root: &Path, m: &Manifest) -> (PathBuf, PathBuf) {
     (root.join(&m.python), root.join(&m.src))
 }
 
-/// zip を展開する（macOS は ditto、ほかは unzip。シンボリックリンクと実行権を保つ）
+/// zip を展開する。Mac は ditto（今までどおり）、Windows・Linux は zip クレート。
+/// どちらもシンボリックリンクと実行権を保つ（Linux 用のパックの python/bin にリンクがある）
 fn unzip(zip: &Path, dest: &Path) -> Result<(), String> {
-    let out = if cfg!(target_os = "macos") {
-        Command::new("/usr/bin/ditto").arg("-x").arg("-k").arg(zip).arg(dest).output()
+    if cfg!(target_os = "macos") {
+        let out = Command::new("/usr/bin/ditto")
+            .arg("-x")
+            .arg("-k")
+            .arg(zip)
+            .arg(dest)
+            .output()
+            .map_err(|e| format!("展開できません：{e}"))?;
+        if !out.status.success() {
+            return Err(format!("展開できません：{}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+        Ok(())
     } else {
-        Command::new("unzip").arg("-q").arg("-o").arg(zip).arg("-d").arg(dest).output()
+        extract_zip(zip, dest)
     }
-    .map_err(|e| format!("展開できません：{e}"))?;
-    if !out.status.success() {
-        return Err(format!("展開できません：{}", String::from_utf8_lossy(&out.stderr).trim()));
-    }
-    Ok(())
+}
+
+/// zip クレートで展開する（外へ出る名前・外を指すリンクは作らない）
+fn extract_zip(zip: &Path, dest: &Path) -> Result<(), String> {
+    let f = std::fs::File::open(zip).map_err(|e| format!("展開できません：{e}"))?;
+    let mut a = zip::ZipArchive::new(std::io::BufReader::new(f)).map_err(|e| format!("zip ではありません：{e}"))?;
+    a.extract(dest).map_err(|e| format!("展開できません：{e}"))
 }
 
 /// 展開したフォルダの中から manifest.json のある所を探す（直下か、1段下）
@@ -101,7 +115,7 @@ fn check_platform(m: &Manifest) -> Result<Option<String>, String> {
     let os = std::env::consts::OS;
     let arch = std::env::consts::ARCH;
     if m.os != os {
-        return Err(format!("このエンジンパックは {} 用です（この Mac は {os}）", m.os));
+        return Err(format!("このエンジンパックは {} 用です（このパソコンは {os}）", m.os));
     }
     if m.arch == arch {
         return Ok(None);
@@ -109,7 +123,7 @@ fn check_platform(m: &Manifest) -> Result<Option<String>, String> {
     if os == "macos" && arch == "aarch64" && m.arch == "x86_64" {
         return Ok(Some("Intel 版のエンジンを Rosetta で動かします（遅くなることがあります）".into()));
     }
-    Err(format!("このエンジンパックは {} 用です（この Mac は {arch}）", m.arch))
+    Err(format!("このエンジンパックは {} 用です（このパソコンは {arch}）", m.arch))
 }
 
 #[derive(Debug, Serialize)]
@@ -201,6 +215,44 @@ fn install_in(zip: &Path, work: &Path, progress: &impl Fn(&str)) -> Result<Insta
 mod tests {
     use super::*;
 
+    /// zip クレートでの展開（Windows・Linux で使う）：中のフォルダ・実行権・リンクが戻るか
+    #[test]
+    fn extract_keeps_tree() {
+        use std::io::Write;
+        let tmp = std::env::temp_dir().join(format!("tb-unzip-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+        let zp = tmp.join("pack.zip");
+        let mut w = zip::ZipWriter::new(std::fs::File::create(&zp).unwrap());
+        let opt = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored)
+            .unix_permissions(0o755);
+        w.add_directory("tomBinder-engine/python/bin/", opt).unwrap();
+        w.start_file("tomBinder-engine/python/bin/python3.12", opt).unwrap();
+        w.write_all(b"#!py").unwrap();
+        // Windows はリンクを作るのに許可が要る（Windows 用のパックにリンクはない）ので、Mac・Linux だけ
+        #[cfg(unix)]
+        w.add_symlink("tomBinder-engine/python/bin/python3", "python3.12", opt).unwrap();
+        w.start_file("tomBinder-engine/manifest.json", opt.unix_permissions(0o644)).unwrap();
+        w.write_all(b"{}").unwrap();
+        w.finish().unwrap();
+        let out = tmp.join("out");
+        std::fs::create_dir_all(&out).unwrap();
+        extract_zip(&zp, &out).unwrap();
+        let root = find_root(&out).expect("manifest.json");
+        let py = root.join("python/bin/python3.12");
+        assert_eq!(std::fs::read(&py).unwrap(), b"#!py");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(std::fs::metadata(&py).unwrap().permissions().mode() & 0o777, 0o755);
+            let link = root.join("python/bin/python3");
+            assert!(std::fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+            assert_eq!(std::fs::read(&link).unwrap(), b"#!py");
+        }
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
     fn manifest(os: &str, arch: &str) -> Manifest {
         Manifest {
             format: 1,
@@ -245,7 +297,7 @@ mod tests {
 
     /// 実際のエンジンパックを入れて、ocr.py で画像を1枚読む。
     /// TB_ENGINE_ZIP=<zip> TB_IMAGE=<画像> cargo test engine_e2e -- --ignored --nocapture
-    /// （HOME を一時フォルダに変えて動かすので、本物の設定やエンジンには触らない）
+    /// （HOME を一時フォルダに変えて動かすので、本物の設定やエンジンには触らない。Mac と Linux だけ）
     #[test]
     #[ignore]
     fn engine_e2e() {
@@ -254,6 +306,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&home);
         std::fs::create_dir_all(&home).unwrap();
         std::env::set_var("HOME", &home);
+        std::env::remove_var("XDG_DATA_HOME"); // Linux：~/.local/share を HOME の下にする
         let t = std::time::Instant::now();
         let r = install(&zip, |m| println!("  {m}")).expect("install");
         println!("{}（{:.1}秒）", r.message, t.elapsed().as_secs_f32());

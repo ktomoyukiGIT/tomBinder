@@ -1,0 +1,65 @@
+# テスト：3か所の cargo test と画面の確かめ（check_ui.mjs）を、Linux と Windows で回す。
+# macOS は Actions の分を多く使う（非公開のリポジトリでは10倍に数える）ので、手動で動かしたときだけ。
+name: test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # 警告を残さない決まり（CLAUDE.md）。OS で違う所の警告もここで見つける
+  RUSTFLAGS: -D warnings
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event_name == 'workflow_dispatch' && fromJSON('["ubuntu-22.04", "windows-latest", "macos-latest"]') || fromJSON('["ubuntu-22.04", "windows-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Linux に Tauri の前提（WebKitGTK など）を入れる
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            core
+            src-tauri
+            mobile/src-tauri
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      # ui/ が元の共有ファイルを mobile/ui/ へ写す（mobile の tauri.conf.json の beforeBuildCommand と同じ）
+      - name: 共有の画面ファイルを mobile/ui へ写す
+        run: cp ui/aozora.js ui/conflict.js ui/annot_core.js ui/lines.js ui/aozora.css mobile/ui/
+
+      - name: 画面の JS・CSS を確かめる
+        run: node scripts/check_ui.mjs
+
+      - name: core のテスト
+        working-directory: core
+        run: cargo test
+
+      - name: Mac 版（src-tauri）のテスト
+        working-directory: src-tauri
+        run: cargo test
+
+      - name: Android 版（mobile/src-tauri）のテスト
+        working-directory: mobile/src-tauri
+        run: cargo test

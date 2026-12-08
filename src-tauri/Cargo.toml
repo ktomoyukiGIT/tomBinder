@@ -1,6 +1,6 @@
 [package]
 name = "tombinder"
-version = "0.9.0"
+version = "0.10.0"
 description = "自炊した縦書き書籍の画像をOCRし、修正して1冊にまとめるアプリ"
 edition = "2021"
 license = "MIT"
@@ -16,3 +16,17 @@ serde_json = "1"
 tauri-plugin-window-state = "2"
 trash = "5"
 tombinder-core = { path = "../core" }
+# エンジンパックの展開（Windows・Linux。Mac は ditto）。展開だけなので圧縮の機能は入れない
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+# Windows・Linux でのデータと書類の場所（Mac は今までどおり ~/Library/Application Support・~/Documents）
+[target.'cfg(not(target_os = "macos"))'.dependencies]
+dirs = "6"
+# 縮小画像（Mac は sips）。Android 版（mobile/src-tauri/src/images.rs）と同じやり方
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp", "bmp"] }
+jpeg-decoder = "0.3"
+
+# Mac でも Windows・Linux 用の縮小をテストできるように
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp", "bmp"] }
+jpeg-decoder = "0.3"

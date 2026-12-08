@@ -1,6 +1,6 @@
 #!/bin/bash
 # アイコンを作り直す。元は src-tauri/icons/src/ の SVG（icon.svg・android-fg.svg・android-bg.svg）
-#   Mac 版：src-tauri/icons/（32x32・128x128・128x128@2x・icon.icns・icon.png）
+#   Mac 版・Windows 版：src-tauri/icons/（32x32・128x128・128x128@2x・icon.icns・icon.ico・icon.png）
 #   Android 版：mobile/src-tauri/icons/ と、gen/android の mipmap-*（前景・背景・普通・丸）
 # 使うもの：cargo tauri（tauri-cli）と ImageMagick（magick）
 # 使い方：bash scripts/make_icons.sh
@@ -14,8 +14,8 @@ trap 'rm -rf "$TMP"' EXIT
 # 1. tauri の icon で各大きさを作る（一時フォルダに）
 (cd "$ROOT/src-tauri" && cargo tauri icon "$SRC/manifest.json" -o "$TMP/out" >/dev/null 2>&1)
 
-# 2. Mac 版（tauri.conf.json の bundle.icon にあるものだけ）
-for f in 32x32.png 128x128.png 128x128@2x.png icon.icns icon.png; do
+# 2. Mac 版・Windows 版（tauri.conf.json の bundle.icon にあるものだけ。icon.ico は Windows 用）
+for f in 32x32.png 128x128.png 128x128@2x.png icon.icns icon.ico icon.png; do
   cp "$TMP/out/$f" "$ROOT/src-tauri/icons/$f"
 done
 

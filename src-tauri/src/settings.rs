@@ -15,13 +15,44 @@ pub struct Settings {
     pub library_dir: String,
 }
 
+#[cfg(target_os = "macos")]
 fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| "/".into()))
 }
 
 /// アプリのデータの置き場所（エンジン・read_ruby.py など）
+#[cfg(target_os = "macos")]
 pub fn app_support() -> PathBuf {
     home().join("Library/Application Support/tomBinder")
+}
+
+/// アプリのデータの置き場所（Windows は %APPDATA%\tomBinder、Linux は ~/.local/share/tomBinder）
+#[cfg(not(target_os = "macos"))]
+pub fn app_support() -> PathBuf {
+    dirs::data_dir().unwrap_or_else(std::env::temp_dir).join("tomBinder")
+}
+
+/// 本のフォルダを作る場所の初期値（書類のフォルダの中の tomBinder）
+#[cfg(target_os = "macos")]
+fn default_library() -> PathBuf {
+    home().join("Documents/tomBinder")
+}
+
+#[cfg(not(target_os = "macos"))]
+fn default_library() -> PathBuf {
+    dirs::document_dir()
+        .or_else(|| dirs::home_dir().map(|h| h.join("Documents")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("tomBinder")
+}
+
+/// setup_ndlocr.sh が作る仮想環境の Python（Windows だけ Scripts\python.exe）
+fn venv_python(base: &Path) -> PathBuf {
+    if cfg!(windows) {
+        base.join(".venv").join("Scripts").join("python.exe")
+    } else {
+        base.join(".venv/bin/python")
+    }
 }
 
 /// scripts/setup_ndlocr.sh が導入する場所（開発用）
@@ -36,13 +67,13 @@ impl Default for Settings {
             Some(m) => crate::engine::paths(&crate::engine::pack_dir(), &m),
             None => {
                 let base = engine_base();
-                (base.join(".venv/bin/python"), base.join("src"))
+                (venv_python(&base), base.join("src"))
             }
         };
         Settings {
             python: python.to_string_lossy().into(),
             ndlocr_src: src.to_string_lossy().into(),
-            library_dir: home().join("Documents/tomBinder").to_string_lossy().into(),
+            library_dir: default_library().to_string_lossy().into(),
         }
     }
 }
@@ -55,7 +86,20 @@ pub fn python_command(s: &Settings) -> Command {
         .env("PYTHONNOUSERSITE", "1")
         .env("PYTHONIOENCODING", "utf-8")
         .env("PYTHONUNBUFFERED", "1");
+    hide_console(&mut c);
     c
+}
+
+/// Windows で、ほかのプログラムを呼ぶたびに黒い窓（コンソール）が出ないようにする（Mac・Linux では何もしない）
+pub fn hide_console(c: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        c.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(not(windows))]
+    let _ = c;
 }
 
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {

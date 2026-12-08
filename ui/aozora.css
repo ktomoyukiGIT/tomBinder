@@ -53,7 +53,7 @@ ruby.rnote rt { color: var(--muted); }
 .rp.blk-kakomi { border-top: 1px solid currentColor; border-bottom: 1px solid currentColor; padding-block: 0.3em; }
 .rp.blk-kakomi.blk-first { border-right: 1px solid currentColor; padding-right: 0.3em; }
 .rp.blk-kakomi.blk-last { border-left: 1px solid currentColor; padding-left: 0.3em; }
-.rp .nfig, .rp .nchap { display: inline-block; font: 11px/1.4 -apple-system, sans-serif; color: var(--muted); border: 1px dashed currentColor; border-radius: 3px; padding: 0.4em 0.2em; }
+.rp .nfig, .rp .nchap { display: inline-block; font: 11px/1.4 -apple-system, "Yu Gothic UI", "Noto Sans CJK JP", sans-serif; color: var(--muted); border: 1px dashed currentColor; border-radius: 3px; padding: 0.4em 0.2em; }
 .rp .nchap { border-style: solid; }
 
 /* 地付き揃え（SoraEPUB の拡張注記、2026-11-17）：まとまり（1行なら段落）を地に寄せ、行頭をそろえる。上は最低2字あける */

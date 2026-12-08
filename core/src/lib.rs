@@ -10,6 +10,7 @@
 //! - conflict：両方で直したページ（Syncthing の食い違い）の選択（段階8の③）
 //! - frames：行の枠を手で直す（足す・分ける・まとめる。段階9）
 //! - search：本全体の検索・置換と本の規則（段階10③）
+//! - proof：校正（本全体の怪しい所の一覧・候補で直す・これは正しい）
 
 pub mod binder;
 pub mod conflict;
@@ -17,6 +18,7 @@ pub mod frames;
 pub mod convert;
 pub mod library;
 pub mod project;
+pub mod proof;
 pub mod ruby;
 pub mod search;
 pub mod shelf;

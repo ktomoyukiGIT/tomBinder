@@ -19,7 +19,8 @@
   --accent: #263452;
   --red: #b2342e;
   --line: #e2ddd0;
-  font-family: "TBJa", -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+  /* Windows は游ゴシック・メイリオ、Linux は Noto Sans CJK（Mac は前のヒラギノが使われる） */
+  font-family: "TBJa", -apple-system, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", Meiryo, "Noto Sans CJK JP", "Noto Sans JP", sans-serif;
   color: var(--ink);
   background: var(--bg);
 }
@@ -115,6 +116,10 @@ body.editing footer { display: none; }
 /* 対照編集 */
 .ed-bar { padding: 8px 14px; border-bottom: 1px solid var(--line); gap: 8px; flex: none; }
 .pageno { font-size: 14px; font-weight: 600; min-width: 64px; text-align: center; }
+/* 校正・検索の一覧から行った先の帯（trail.js） */
+.trail { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px; border-radius: 8px; border: 1px solid var(--line); }
+.trail[hidden] { display: none; }
+.tr-pos { font-size: 12px; min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
 .chk { font-size: 13px; display: flex; align-items: center; gap: 4px; }
 .status-btn { min-width: 92px; }
 .status-btn.todo { background: transparent; color: var(--muted); border-color: var(--muted); }
@@ -261,7 +266,7 @@ button.ghost.on { background: var(--accent); color: #fff; }
 .ed-preview, .rd-body {
   flex: 1; min-height: 0; overflow-x: auto; overflow-y: hidden;
   writing-mode: vertical-rl; padding: 28px 32px;
-  font-family: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "YuMincho", serif;
+  font-family: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "YuMincho", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", serif;
   line-height: 1.85; background: var(--card);
 }
 .ed-preview .rs.cur { cursor: pointer; }
@@ -411,6 +416,28 @@ button.ghost.on { background: var(--accent); color: #fff; }
 #sr-rules summary { cursor: pointer; color: var(--muted); }
 .sr-rule { display: flex; gap: 10px; align-items: center; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid var(--line); }
 #sr-summary.err { color: var(--brk); }
+
+/* 校正（仕様書15章）。一覧の行は検索と置換（.sr-row など）と同じ形 */
+#dlg-proof { width: min(820px, 92vw); max-height: 90vh; display: none; flex-direction: column; }
+#dlg-proof[open] { display: flex; }
+#dlg-proof .grow { flex: 1; }
+#dlg-proof .sr-opts { margin-top: 6px; }
+#dlg-proof label.sr-ck { display: inline-flex; align-items: center; gap: 4px; margin: 0; color: var(--ink); font-size: 12px; }
+#dlg-proof label.sr-ck input { width: auto; margin: 0; }
+.pf-kinds { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; }
+.pf-kinds label.sr-ck[data-n="0"] { color: var(--muted); }
+/* 一覧の高さは検索と同じく max-height で決める（WKWebView で flex: 1 だとつぶれる） */
+#pf-list { overflow-y: auto; flex: 0 1 auto; min-height: 80px; max-height: 52vh; border: 1px solid var(--line); border-radius: 6px; margin-top: 6px; }
+#pf-list:empty { display: none; }
+#pf-list .sr-row.ok { opacity: 0.6; }
+/* 対照編集から戻ったときの、さっきの箇所 */
+.sr-row.here { box-shadow: inset 3px 0 0 var(--accent); background: rgba(127, 127, 127, 0.12); }
+.pf-reason { font-size: 11px; color: var(--muted); }
+.pf-acts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; align-items: center; }
+.pf-acts button { padding: 1px 8px; font-size: 12px; }
+.pf-acts button.on { outline: 2px solid var(--accent); }
+.pf-page { flex: none; background-repeat: no-repeat; background-color: #fff; border: 1px solid var(--line); background-size: contain; background-position: center; width: 68px; height: 96px; }
+#pf-summary.err { color: var(--brk); }
 
 /* この本の規則（2026-11-18） */
 #dlg-rules { width: min(640px, 92vw); }

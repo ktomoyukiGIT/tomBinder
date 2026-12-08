@@ -213,6 +213,19 @@ async fn reocr_lines(app: AppHandle, dir: String, id: String, lines: Vec<usize>)
         .map_err(|e| e.to_string())?
 }
 
+/// 校正の箇所（字が少ない行など）を読み直し、候補をよさそうな順に返す（ファイルは変えない）
+#[tauri::command]
+async fn proof_reread(app: AppHandle, dir: String, items: Vec<(String, usize)>) -> Result<Vec<relines::ProofRead>, String> {
+    let s = settings::load(&app);
+    let engine = settings::check_engine(&s);
+    if !engine.ok {
+        return Err(engine.message);
+    }
+    tauri::async_runtime::spawn_blocking(move || relines::read_for_proof(&app, &s, &PathBuf::from(dir), &items))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// 「読み直す」の印の行をまとめて読み直し、候補をページのファイルに書く（2026-11-14）
 #[tauri::command]
 async fn reread_flagged(app: AppHandle, dir: String) -> Result<relines::FlagReport, String> {
@@ -234,7 +247,7 @@ async fn delete_book(app: AppHandle, state: State<'_, AppState>, dir: String) ->
     }
     let dirp = PathBuf::from(&dir);
     let title = project::Book::open(&dirp).map(|b| b.project.title).unwrap_or_else(|_| dir.clone());
-    let mut msg = format!("「{title}」を削除しますか？\n\n次のものをゴミ箱に入れます。\n・処理データフォルダ：{dir}");
+    let mut msg = format!("「{title}」を削除しますか？\n\n次のものを{TRASH}に入れます。\n・処理データフォルダ：{dir}");
     if dirp.file_name().map_or(false, |n| n == project::WORK_DIR) {
         msg += "\n　（対象フォルダの中の作業用フォルダ。OCRの結果と修正がすべて消えます）";
     }
@@ -244,7 +257,7 @@ async fn delete_book(app: AppHandle, state: State<'_, AppState>, dir: String) ->
         .message(msg)
         .title("本を削除")
         .kind(tauri_plugin_dialog::MessageDialogKind::Warning)
-        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom("ゴミ箱に入れる".into(), "やめる".into()))
+        .buttons(tauri_plugin_dialog::MessageDialogButtons::OkCancelCustom(format!("{TRASH}に入れる"), "やめる".into()))
         .blocking_show();
     if !ok {
         return Ok(false);
@@ -269,7 +282,7 @@ async fn move_into_source(app: AppHandle, state: State<'_, AppState>, dir: Strin
     let dirp = PathBuf::from(&dir);
     let book = project::Book::open(&dirp)?;
     let msg = format!(
-        "「{}」の処理データを、対象フォルダの中の {} に移しますか？\n\n対象フォルダ：{}\n\n画像はコピーせず、対象フォルダの元の画像を使います。移したあと、元の処理データフォルダ（{dir}）をゴミ箱に入れます。",
+        "「{}」の処理データを、対象フォルダの中の {} に移しますか？\n\n対象フォルダ：{}\n\n画像はコピーせず、対象フォルダの元の画像を使います。移したあと、元の処理データフォルダ（{dir}）を{TRASH}に入れます。",
         book.project.title,
         project::WORK_DIR,
         book.project.source_dir
@@ -292,7 +305,7 @@ async fn move_into_source(app: AppHandle, state: State<'_, AppState>, dir: Strin
     r.save(&p)?;
     state.allow_book(&target);
     if let Err(e) = trashed {
-        return Err(format!("移しましたが、元の処理データをゴミ箱に入れられませんでした（{e}）。{dir} は手で消してください"));
+        return Err(format!("移しましたが、元の処理データを{TRASH}に入れられませんでした（{e}）。{dir} は手で消してください"));
     }
     Ok(Some(target.to_string_lossy().into()))
 }
@@ -324,6 +337,9 @@ async fn open_folder(app: AppHandle, state: State<'_, AppState>, path: Option<St
     Ok(Some(v))
 }
 
+/// ゴミ箱の名前（Windows は「ごみ箱」。ui/main.js の TRASH_NAME と同じ）
+const TRASH: &str = if cfg!(windows) { "ごみ箱" } else { "ゴミ箱" };
+
 fn move_to_trash(paths: &[PathBuf]) -> Result<(), String> {
     if paths.is_empty() {
         return Ok(());
@@ -336,7 +352,7 @@ fn move_to_trash(paths: &[PathBuf]) -> Result<(), String> {
         use trash::macos::{DeleteMethod, TrashContextExtMacos};
         ctx.set_delete_method(DeleteMethod::NsFileManager);
     }
-    ctx.delete_all(paths).map_err(|e| format!("ゴミ箱に入れられません：{e}"))
+    ctx.delete_all(paths).map_err(|e| format!("{TRASH}に入れられません：{e}"))
 }
 
 /// 確認のダイアログ（OK なら true）
@@ -449,6 +465,28 @@ async fn book_rules(dir: String) -> Result<Vec<project::Rule>, String> {
     tombinder_core::search::rules(&PathBuf::from(dir))
 }
 
+// ───────── 校正（仕様書15章） ─────────
+
+#[tauri::command]
+async fn proof_accept_group(dir: String, group: String, ok: bool) -> Result<(), String> {
+    tombinder_core::proof::accept_group(&PathBuf::from(dir), &group, ok)
+}
+
+#[tauri::command]
+async fn proof_book(dir: String, options: tombinder_core::proof::Options) -> Result<Vec<tombinder_core::proof::Issue>, String> {
+    tombinder_core::proof::check(&PathBuf::from(dir), &options)
+}
+
+#[tauri::command]
+async fn proof_apply(dir: String, fixes: Vec<tombinder_core::proof::Fix>) -> Result<tombinder_core::proof::FixOut, String> {
+    tombinder_core::proof::apply(&PathBuf::from(dir), fixes, "Mac")
+}
+
+#[tauri::command]
+async fn proof_accept(dir: String, items: Vec<tombinder_core::proof::Accept>, ok: bool) -> Result<Vec<String>, String> {
+    tombinder_core::proof::accept(&PathBuf::from(dir), items, ok, "Mac")
+}
+
 /// 書名と著者を直す（書き出しの1行目・2行目）
 #[tauri::command]
 async fn set_book_meta(dir: String, title: String, author: String) -> Result<(), String> {
@@ -496,17 +534,37 @@ async fn export_aozora(app: AppHandle, dir: String) -> Result<Option<binder::Exp
     binder::export_to(&dir, &path).map(Some)
 }
 
-/// Finder で開く（ファイルなら、そのファイルを選んだ状態でフォルダを開く）
+/// フォルダを見るアプリで開く（ファイルなら、そのファイルを選んだ状態でフォルダを開く）。
+/// Mac は Finder（open -R）、Windows はエクスプローラー（explorer /select,）、
+/// Linux はファイルマネージャー（ファイルを選ぶのはできないので、それが入っているフォルダを xdg-open で開く）
 #[tauri::command]
 fn reveal(path: String) -> Result<(), String> {
-    let mut cmd = std::process::Command::new("open");
-    if std::path::Path::new(&path).is_file() {
-        cmd.arg("-R");
+    let p = std::path::Path::new(&path);
+    let is_file = p.is_file();
+    let mut cmd;
+    if cfg!(target_os = "macos") {
+        cmd = std::process::Command::new("open");
+        if is_file {
+            cmd.arg("-R");
+        }
+        cmd.arg(&path);
+    } else if cfg!(windows) {
+        cmd = std::process::Command::new("explorer");
+        if is_file {
+            // explorer は「/select,"パス"」の形でないと、空白のあるパスで選べない（ふつうの arg だと全体が "" で囲まれる）
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.raw_arg(format!("/select,\"{}\"", p.display()));
+            }
+        } else {
+            cmd.arg(p);
+        }
+    } else {
+        cmd = std::process::Command::new("xdg-open");
+        cmd.arg(if is_file { p.parent().unwrap_or(p) } else { p });
     }
-    cmd.arg(path)
-        .spawn()
-        .map(|_| ())
-        .map_err(|e| e.to_string())
+    cmd.spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 fn main() {
@@ -581,7 +639,12 @@ fn main() {
             replace_book,
             book_rules,
             add_rule,
-            delete_rule
+            delete_rule,
+            proof_book,
+            proof_apply,
+            proof_accept,
+            proof_accept_group,
+            proof_reread
         ])
         .build(tauri::generate_context!())
         .expect("tomBinder の起動に失敗しました")

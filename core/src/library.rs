@@ -470,6 +470,28 @@ pub fn clean_cands(page: &Page, i: usize, cs: Vec<crate::convert::Cand>, rules: 
     v
 }
 
+/// OCR のあとに自動で読み直した字が少ない行を、ページに書く（行の番号, 読み直す前の読み, 新しい読み）。
+/// 確認済みのページと、読み直している間に変わった行には書かない。edited_at は変えない（人が直したのではないため）。
+/// 行の ocr は OCR の読みのまま残すので、対照編集で「OCR：…」として前の読みが見える
+pub fn store_rereads(dir: &Path, id: &str, results: Vec<(usize, String, String)>) -> Result<usize, String> {
+    let book = Book::open(dir)?;
+    let mut page = read_page_full(&book, id)?;
+    if page.status == "確認済み" {
+        return Ok(0);
+    }
+    let mut n = 0;
+    for (i, before, after) in results {
+        if let Some(l) = page.lines.get_mut(i).filter(|l| l.text == before) {
+            l.text = after;
+            n += 1;
+        }
+    }
+    if n > 0 {
+        write_page(&book, id, &page)?;
+    }
+    Ok(n)
+}
+
 /// まとめて読み直した候補をページに書く（行の番号 → 候補）。今の読みと同じ候補は除く。
 /// 印のない行（読み直している間に外された行）には書かない。edited_at は変えない（人が直したのではないため）
 pub fn store_cands(dir: &Path, id: &str, results: Vec<(usize, Vec<crate::convert::Cand>)>) -> Result<usize, String> {

@@ -796,6 +796,7 @@ mod tests {
             reocr: None,
             blank_read: true,
             rules_seen: Vec::new(),
+            proof_ok: Vec::new(),
         };
         // ｜親文字 がページをまたぐルビ（2026-11-18）：つないだ行に「｜」を足さない
         let r1 = page(vec![mk("話は「｜遠い昔", true, 0, 500)], true);

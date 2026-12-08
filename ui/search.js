@@ -10,6 +10,7 @@ const SR = {
   checked: new Set(), // チェックの付いた箇所（hits の番号）
   busy: false,
   obs: null, // 切り抜きの画像は見えてから読み込む
+  focus: null, // 対照編集から戻ったときに出す箇所
 };
 
 function srEsc(s) {
@@ -105,7 +106,22 @@ function srRender() {
   const pages = new Set(SR.hits.map((h) => h.id));
   srMsg(SR.query ? (SR.hits.length ? `${SR.hits.length}か所（${pages.size}ページ）` : "見つかりませんでした") : "");
   SR.hits.forEach((h, k) => list.append(srRow(h, k)));
+  if (SR.focus) {
+    // 対照編集から戻ったとき：さっきの箇所（置き換えて消えたら、その次の箇所）を出す
+    const f = SR.focus;
+    SR.focus = null;
+    const at = (h) => h.index * 1e6 + h.line * 1e3 + (h.start || 0);
+    srHere(list, SR.hits.findIndex((h) => at(h) >= at(f)));
+  }
   srButtons();
+}
+
+/** 一覧の k 番目の行を真ん中に出して印を付ける（校正の一覧でも使う） */
+function srHere(list, k) {
+  const row = k == null || k < 0 ? null : list.querySelector(`.sr-row[data-k="${k}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: "center" });
+  row.classList.add("here");
 }
 
 /** 1か所の行：チェック・画像の切り抜き・ページと行・前後の文 */
@@ -131,12 +147,14 @@ function srRow(h, k) {
     `<div class="sr-to">→ ${srEsc(h.replaced)}</div>`;
   row.append(info);
   row.title = "押すと、そのページの対照編集へ";
-  row.onclick = () => srOpen(h);
+  row.dataset.k = k;
+  row.onclick = () => srOpen(k);
   return row;
 }
 
-/** 画像の、当てはまった字のあたりの切り抜き（字の位置は、行の長さを字数で割った見当） */
-function srCrop(h) {
+/** 画像の、当てはまった字のあたりの切り抜き（字の位置は、行の長さを字数で割った見当）。
+ *  obs：見えてから画像を読み込む IntersectionObserver（校正の一覧 proof.js からも使う） */
+function srCrop(h, obs = SR.obs) {
   const d = document.createElement("div");
   d.className = "sr-crop";
   const [bx, by, bw, bh] = h.box;
@@ -162,7 +180,7 @@ function srCrop(h) {
   d.style.backgroundSize = `${h.size[0] * sc}px ${h.size[1] * sc}px`;
   d.style.backgroundPosition = `${-x * sc}px ${-y * sc}px`;
   d.dataset.src = imageUrl(h.image, "full");
-  SR.obs.observe(d);
+  obs.observe(d);
   return d;
 }
 
@@ -179,10 +197,16 @@ $("sr-all").onclick = () => {
 };
 
 /** その箇所のページを対照編集で開き、行を選ぶ */
-async function srOpen(h) {
+/** 箇所を押した：対照編集へ。帯の「検索に戻る」でこの一覧へ（探し直す）、‹ › で一覧を開かずに前後の箇所へ */
+async function srOpen(k) {
   $("dlg-search").close();
-  await window.openEditor(h.index, currentView === "read" ? "read" : "book");
-  if (ED.page && ED.page.lines[h.line]) selectLine(h.line, "text");
+  await window.trailStart("検索", SR.hits, k, async (h) => {
+    const dlg = $("dlg-search");
+    if (!dlg.open) dlg.showModal();
+    SR.focus = h;
+    if (SR.query) await srFind();
+    else srRender();
+  });
 }
 
 async function srReplace() {

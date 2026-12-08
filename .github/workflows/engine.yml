@@ -1,0 +1,71 @@
+# エンジンパックを作り、Windows・Linux で実際に入れて動くか確かめる（手で動かすときだけ）。
+# 1. Linux でエンジンパック（windows・linux 用）を作る
+# 2. それぞれの OS で、アプリと同じ入れ方（engine::install）で入れ、Python とライブラリが動くかを確かめる
+#    （src-tauri の engine_e2e。Actions の使い捨ての機械なので、本物の置き場所に入れてよい）
+# できたパックは成果物として7日残す
+name: engine
+
+on:
+  workflow_dispatch:
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  pack:
+    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [windows, linux]
+    steps:
+      - uses: actions/checkout@v5
+      # Windows 用のパックは、この機械の python3 で pip を動かす。ubuntu-22.04 の 3.10 では
+      # ライブラリ（pillow など）の「3.11 以上」に引っかかるので、パックと同じ 3.12 を使う
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: エンジンパックを作る（${{ matrix.target }}）
+        run: TARGET_OS=${{ matrix.target }} OUT="$PWD/dist" bash scripts/make_engine_pack.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engine-${{ matrix.target }}
+          path: dist/*.zip
+          retention-days: 7
+          compression-level: 0
+
+  e2e:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: windows
+          - os: ubuntu-22.04
+            target: linux
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Linux に Tauri の前提（WebKitGTK など）を入れる
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - uses: actions/download-artifact@v8
+        with:
+          name: engine-${{ matrix.target }}
+          path: dist
+      - name: エンジンパックを入れて動かす
+        working-directory: src-tauri
+        run: |
+          zip="$(ls "$GITHUB_WORKSPACE"/dist/*.zip)"
+          # Windows の bash の /d/a/… を、Rust が読める D:/a/… にする
+          if [ "$RUNNER_OS" = Windows ]; then zip="$(cygpath -m "$zip")"; fi
+          export TB_ENGINE_ZIP="$zip"
+          cargo test engine_e2e -- --ignored --nocapture

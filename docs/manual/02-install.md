@@ -69,9 +69,53 @@ OCR エンジン（NDLOCR-Lite）は、Python ごと1つの zip にまとめた*
 
 > 開発する人向け：Python 3.11〜3.13 があれば、`bash scripts/setup_ndlocr.sh` でも入れられます。
 
+## Windows・Linux で使う（試し）
+
+Windows と Linux でも動くようにしている途中です。テストとエンジンの入れ方は確かめています。Windows では起動するところまで確かめましたが、OCR などはまだです。Linux の画面はまだ見ていません。困ったことがあれば知らせてください。
+
+### いるもの
+
+- **Windows 10・11（x64）**
+  - [Visual Studio Build Tools](https://visualstudio.microsoft.com/ja/visual-cpp-build-tools/)：入れるときに「C++ によるデスクトップ開発」を選ぶ
+  - WebView2：Windows 11 には入っています。Windows 10 で入っていなければ、Microsoft の「WebView2 Runtime（Evergreen）」を入れる
+  - [Rust](https://www.rust-lang.org/ja/tools/install)（rustup。そのままの設定で MSVC 用が入ります）
+- **Linux（x86_64。Ubuntu 22.04 以降）**
+  - WebKitGTK などのライブラリ。Ubuntu・Debian では次のとおり（ほかは [Tauri の前提条件](https://v2.tauri.app/start/prerequisites/)）
+
+    ```bash
+    sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf build-essential curl file
+    ```
+
+  - [Rust](https://www.rust-lang.org/ja/tools/install)
+
+### アプリを作って入れる
+
+Mac と同じく `cargo install tauri-cli` のあと、`src-tauri` で `cargo tauri build` をします。
+
+- Windows：`src-tauri\target\release\bundle\nsis\` のインストーラー（.exe）を開いて入れる。署名をしていないので、「Windows によって PC が保護されました」と出たら、**詳細情報**→**実行** を押す
+- Linux：`src-tauri/target/release/bundle/` の中の `.deb`（`sudo apt install ./tomBinder_….deb`）か `.AppImage`（実行できるようにしてから開く）
+
+### OCR エンジン
+
+エンジンパックは OS ごとです。Mac で作れます。
+
+```bash
+TARGET_OS=windows bash scripts/make_engine_pack.sh   # Windows 用
+TARGET_OS=linux bash scripts/make_engine_pack.sh     # Linux 用
+```
+
+できた zip を、アプリの **ファイル＞OCRエンジンを入れる…** で選びます。エンジンは Windows では `%APPDATA%\tomBinder\engine\`、Linux では `~/.local/share/tomBinder/engine/` に入ります。
+
+### Mac との違い
+
+- キーは ⌘ を Ctrl、⌥ を Alt、⇧ を Shift と読みかえます（画面の説明は、その OS の書き方で出ます）
+- 設定…と終了は **ファイル** のメニュー、「tomBinder について」は **ヘルプ** にあります
+- 「Finderで表示」は、Windows では「エクスプローラーで表示」、Linux では「ファイルマネージャーで表示」です
+- JPEG2000（.jp2）の画像は、Windows・Linux では画面に表示できません
+
 ## 設定
 
-メニューの **tomBinder＞設定…**（⌘,）か、「一括OCR」のタブの **設定…** で開きます。ふつうは変える必要はありません。
+メニューの **tomBinder＞設定…**（⌘,。Windows・Linux では **ファイル＞設定…**、Ctrl+,）か、「一括OCR」のタブの **設定…** で開きます。ふつうは変える必要はありません。
 
 | 項目 | 内容 |
 |---|---|

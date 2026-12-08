@@ -106,7 +106,7 @@ function onLongPress(el, fn) {
 
 // ───────── 画面の切り替え ─────────
 
-const VIEWS = ["perm", "shelf", "folders", "book", "edit", "read", "conflict", "search"];
+const VIEWS = ["perm", "shelf", "folders", "book", "edit", "read", "conflict", "search", "proof"];
 let currentView = null;
 /** 画面を離れる前の処理（対照編集の保存）。false なら移らない */
 const leaveHooks = {};
@@ -127,11 +127,10 @@ async function showView(name) {
   return true;
 }
 
-/** 深い画面へ進む（Android の「戻る」で戻れるよう、履歴に積む） */
+/** 深い画面へ進む（Android の「戻る」で戻れるよう、NAV に積む） */
 async function goDeeper(name) {
   if (!(await showView(name))) return false;
   NAV.push(name);
-  history.pushState({ v: name }, "");
   return true;
 }
 
@@ -140,7 +139,6 @@ async function goReplace(name) {
   if (!(await showView(name))) return false;
   if (NAV.length) NAV[NAV.length - 1] = name;
   else NAV.push(name);
-  history.replaceState({ v: name }, "");
   return true;
 }
 
@@ -174,22 +172,22 @@ function closeTransient() {
   }
   return false;
 }
-let backByButton = false; // 画面の上の「‹」で戻るときは、注記の帯などを閉じずに戻る
-window.addEventListener("popstate", async () => {
-  const byButton = backByButton;
-  backByButton = false;
-  if (!byButton && closeTransient()) {
-    history.pushState({ v: currentView }, ""); // 画面は移らない
+/** 戻る（Android の戻るボタン・画面の上の「‹」）。WebView の履歴は使わず、NAV で戻る。
+ *  （履歴を使うと、帯を閉じるために足した履歴を WebView が「飛ばしてよい履歴」とみなし、戻る先がずれて
+ *   アプリが閉じてしまうことがあった。校正→エディタ→戻る、で起きた）
+ *  byButton：画面の上の「‹」。注記の帯などは閉じずに戻る */
+async function goBack(byButton = false) {
+  if (!byButton && closeTransient()) return;
+  closeSheet();
+  if (!NAV.length) {
+    await invoke("exit_app"); // 本棚で戻ると、アプリを閉じる（ふつうの Android の動き）
     return;
   }
-  if (!byButton && !$("sheet").hidden) closeSheet();
-  if (!(await goUp())) history.pushState({ v: currentView }, ""); // 保存できなかったら留まる
-});
-$("back").onclick = () => {
-  backByButton = true;
-  closeSheet();
-  history.back();
-};
+  await goUp(); // 保存できなかったら留まる
+}
+// Tauri の「戻る」ボタンの知らせを受ける（受けている間は、WebView の履歴では戻らない）
+if (window.__TAURI__.app && window.__TAURI__.app.onBackButtonPress) window.__TAURI__.app.onBackButtonPress(() => goBack());
+$("back").onclick = () => goBack(true);
 
 function setTitle(t) {
   $("title").textContent = t;
@@ -374,7 +372,7 @@ $("fd-choose").onclick = async () => {
   try {
     const r = await invoke("add_folder", { path: FD.path });
     toast(r.kind === "book" ? `「${r.title}」を載せました` : `${r.books}冊を本棚に出しました`);
-    history.back(); // 本棚へ
+    goBack(true); // 本棚へ
   } catch (e) {
     toast(String(e), 4000);
   }
@@ -410,7 +408,11 @@ function showBook(keepScroll) {
   sr.className = "barbtn";
   sr.textContent = "検索";
   sr.onclick = () => openSearch();
-  $("bar-right").replaceChildren(sr, rd);
+  const pf = document.createElement("button");
+  pf.className = "barbtn";
+  pf.textContent = "校正";
+  pf.onclick = () => openProof();
+  $("bar-right").replaceChildren(pf, sr, rd);
   renderGrid();
   if (keepScroll && typeof ED !== "undefined" && ED.idx >= 0) {
     $("bk-grid").querySelector(`[data-i="${ED.idx}"]`)?.scrollIntoView({ block: "center" });
@@ -539,7 +541,7 @@ async function openConflict(i) {
                   const s = await invoke("resolve_conflict", { dir: BOOK.dir, id: p.id, keep: file });
                   updatePageSummary(s);
                   toast(`${i + 1}ページは ${"ABCDEFGH"[k]} を残しました`);
-                  history.back(); // 来た画面（ページ一覧か対照編集）へ。対照編集は開き直す
+                  goBack(true); // 来た画面（ページ一覧か対照編集）へ。対照編集は開き直す
                 } catch (e) {
                   toast(String(e), 6000);
                 }
@@ -550,7 +552,7 @@ async function openConflict(i) {
         ),
       onLater: async () => {
         // 対照編集から来たときは戻るだけ（開き直す）
-        if (NAV.length >= 2 && NAV[NAV.length - 2] === "edit") history.back();
+        if (NAV.length >= 2 && NAV[NAV.length - 2] === "edit") goBack(true);
         else if (await goReplace("edit")) await loadPageAt(i);
       },
     })
@@ -558,5 +560,4 @@ async function openConflict(i) {
   $("view-conflict").scrollTop = 0;
 }
 
-history.replaceState({ v: "root" }, "");
 start();

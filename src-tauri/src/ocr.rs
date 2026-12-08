@@ -109,8 +109,12 @@ fn make_queue(book: &Book, pending: &[project::PageEntry]) -> Result<PathBuf, St
         let dst = q.join(format!("{}.{ext}", p.id));
         #[cfg(unix)]
         std::os::unix::fs::symlink(&src, &dst).map_err(|e| e.to_string())?;
+        // Windows のシンボリックリンクは管理者の許可が要るので、ハードリンク（同じドライブなら一瞬）。
+        // ドライブが違うなどで作れなければコピーする
         #[cfg(not(unix))]
-        std::fs::copy(&src, &dst).map_err(|e| e.to_string())?;
+        if std::fs::hard_link(&src, &dst).is_err() {
+            std::fs::copy(&src, &dst).map_err(|e| e.to_string())?;
+        }
     }
     Ok(q)
 }
@@ -209,6 +213,9 @@ fn run_book(app: &AppHandle, state: &OcrState, settings: &Settings, book: Book, 
     let book_dir = book.dir.to_string_lossy().to_string();
     let total = book.project.pages.len();
     let mut failed = Vec::new();
+    // この OCR で作るページ（あとで字が少ない行を読み直す。手で直したページには触らない）
+    let fresh: Vec<String> =
+        book.project.pages.iter().filter(|p| !book.pages_dir().join(format!("{}.json", p.id)).is_file()).map(|p| p.id.clone()).collect();
 
     // 2. 前回 XML まで出来ていたページを変換
     let mut converted = convert_all(&book, &mut failed);
@@ -336,6 +343,22 @@ fn run_book(app: &AppHandle, state: &OcrState, settings: &Settings, book: Book, 
                 Ok(s) => format!("\n{}", s.message),
                 Err(e) => format!("\nルビの読み取りに失敗しました：{e}"),
             };
+        }
+    }
+    // 7. 字が少ない行（NDLOCR-Lite が行の途中を読み落としたもの）を、切り抜き方を変えて読み直す
+    //    （仕様書15章の「字が少ない」。読み落としのない読みが見つかった行だけ、その読みにする）
+    if !cancelled {
+        let ids: Vec<String> = fresh.into_iter().filter(|id| book.pages_dir().join(format!("{id}.json")).is_file()).collect();
+        let r = crate::relines::reread_short(settings, &book.dir, &ids, |done, n| {
+            let _ = app.emit(
+                "ocr-progress",
+                Progress { phase: "reread".into(), done, total: n, page: None, elapsed: started.elapsed().as_secs_f64(), book_dir: book.dir.to_string_lossy().into() },
+            );
+        });
+        match r {
+            Ok((0, _)) => {}
+            Ok((n, fixed)) => ruby_msg += &format!("\n字が少ない行を{n}行読み直し、{fixed}行を読み落としのない読みにしました（残りは校正の「字が少ない」で）"),
+            Err(e) => ruby_msg += &format!("\n字が少ない行の読み直しに失敗しました：{e}"),
         }
     }
     let remaining = book.pending().len();

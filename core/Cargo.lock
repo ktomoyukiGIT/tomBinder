@@ -94,7 +94,7 @@ dependencies = [
 
 [[package]]
 name = "tombinder-core"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "roxmltree",
  "serde",

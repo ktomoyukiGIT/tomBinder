@@ -151,7 +151,7 @@ function rangeItems() {
       { id: "annot:ryoko.close", label: "横組み終わり" },
     ] },
     { sep: true },
-    { id: "", label: "数行を選ぶ：行番号などを⇧クリック、入力欄で⇧↓／⇧↑", enabled: false },
+    { id: "", label: keyLabel("数行を選ぶ：行番号などを⇧クリック、入力欄で⇧↓／⇧↑"), enabled: false },
   ];
 }
 /** 注記の帯の「▾」のボタン → メニュー */
@@ -193,7 +193,7 @@ function applyFrameVis() {
   const b = $("ed-hideframes");
   b.classList.toggle("on", ED.hideFrames);
   b.textContent = ED.hideFrames ? "枠を出す" : "枠を隠す";
-  b.title = (ED.hideFrames ? "隠した枠を出す" : "枠を隠して画像の字を見やすくする") + "（⇧⌘H）";
+  b.title = (ED.hideFrames ? "隠した枠を出す" : "枠を隠して画像の字を見やすくする") + keyLabel("（⇧⌘H）");
 }
 $("ed-hideframes").onclick = () => setHideFrames(!ED.hideFrames);
 

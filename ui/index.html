@@ -47,6 +47,7 @@
       <button id="btn-book-reread" class="ghost small" hidden title="「読み直す」の印の行をまとめて読み直し、候補を行の下に出す（Android でも選べる）">印の行を読み直す</button>
       <button id="btn-book-reocr" class="ghost small" hidden title="「OCRし直す」の印のページをOCRし直す（そのページの修正は消える）">印のページをOCRし直す</button>
       <button id="btn-book-rules" class="ghost small" title="この本の規則（OCRの読み違いを本ごとに直す置き換え）を確かめる・足す・消す">本の規則</button>
+      <button id="btn-book-proof" class="ghost small" title="本全体から怪しい所（ダーシ・句読点の重なり・残った空白など）を一覧にして、画像と見比べて直す（⇧⌘F）">校正</button>
       <button id="btn-book-read" class="ghost small" title="1冊分を縦書きで通して読む">通し読み</button>
       <button id="btn-book-export" class="ghost small" title="青空文庫形式（UTF-8）のテキストに書き出す（⇧⌘E）">書き出し…</button>
     </div>
@@ -61,6 +62,13 @@
       <button id="ed-prev" class="ghost small" title="前のページ（⌘[）">◀</button>
       <span id="ed-pageno" class="pageno"></span>
       <button id="ed-next" class="ghost small" title="次のページ（⌘]）">▶</button>
+      <span id="ed-trail" class="trail" hidden>
+        <button id="tr-back" class="small" title="一覧に戻る（Esc）"></button>
+        <button id="tr-prev" class="ghost small" title="一覧の前の箇所（⇧⌘G）">‹</button>
+        <span id="tr-pos" class="tr-pos"></span>
+        <button id="tr-next" class="ghost small" title="一覧の次の箇所（⌘G）">›</button>
+        <button id="tr-end" class="ghost small" title="帯を消す">×</button>
+      </span>
       <span id="ed-orig" class="path"></span>
       <button id="ed-reocr-flag" class="flag-tag" hidden title="押すと印を外す"></button>
       <button id="ed-status" class="status-btn push" title="未確認／確認済みを切り替え"></button>
@@ -267,6 +275,28 @@
     <div class="row end"><button type="button" id="sr-close" class="ghost">閉じる</button></div>
   </dialog>
 
+  <!-- 校正（仕様書15章） -->
+  <dialog id="dlg-proof">
+    <h2>校正</h2>
+    <p class="note">本全体から怪しい所を探します。画像と見比べて、候補で直すか「正しい」にしてください。「正しい」にした所は、次から出ません。行を押すと、その行の対照編集へ移ります。</p>
+    <div class="row sr-opts">
+      <label class="sr-ck"><input type="checkbox" id="pf-todo" /> 未確認のページだけ</label>
+      <label class="sr-ck"><input type="checkbox" id="pf-withok" /> 「正しい」にした所も出す</label>
+      <span class="grow"></span>
+      <button type="button" id="pf-run">調べ直す</button>
+    </div>
+    <div id="pf-kinds" class="pf-kinds"></div>
+    <div class="row"><div id="pf-summary" class="note"></div><span class="grow"></span><button type="button" id="pf-all" class="ghost small" hidden>すべて選ぶ</button></div>
+    <div id="pf-list"></div>
+    <div class="row sr-opts">
+      <span class="grow"></span>
+      <button type="button" id="pf-reread-sel" class="ghost" disabled title="選んだ「字が少ない」行を、切り抜き方を変えて読み直す（NDLOCR-Lite）">選んだ所を読み直す</button>
+      <button type="button" id="pf-ok-sel" class="ghost" disabled>選んだ所を正しいにする</button>
+      <button type="button" id="pf-fix-sel" disabled>選んだ所を直す</button>
+    </div>
+    <div class="row end"><button type="button" id="pf-close" class="ghost">閉じる</button></div>
+  </dialog>
+
   <!-- この本の規則（2026-11-18） -->
   <dialog id="dlg-rules">
     <h2>この本の規則</h2>
@@ -320,6 +350,8 @@
   <script src="frames.js"></script>
   <script src="reader.js"></script>
   <script src="search.js"></script>
+  <script src="proof.js"></script>
+  <script src="trail.js"></script>
   <script src="menu.js"></script>
 </body>
 </html>

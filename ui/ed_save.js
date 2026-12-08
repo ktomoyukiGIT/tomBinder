@@ -184,7 +184,7 @@ function editLock(on) {
   }
 }
 listen("ocr-progress", (ev) => {
-  if (ED.reocr && currentView === "edit") setSaveState(ev.payload.phase === "ruby" ? "ルビを読んでいます…" : "OCRし直しています…");
+  if (ED.reocr && currentView === "edit") setSaveState(ev.payload.phase === "ruby" ? "ルビを読んでいます…" : ev.payload.phase === "reread" ? "字が少ない行を読み直しています…" : "OCRし直しています…");
 });
 function reloadCurrentPage() {
   if (!ED.reocr) return;

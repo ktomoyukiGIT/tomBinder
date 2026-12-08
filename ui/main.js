@@ -5,6 +5,41 @@ const $ = (id) => document.getElementById(id);
 // メニューの状態を画面に合わせる（menu.js が読み込まれると本物に置き換わる）
 var menuSync = function () {};
 
+// ───────── OS ごとの言葉（Mac はそのまま。Windows・Linux はキーの書き方とフォルダを見るアプリの名前を変える） ─────────
+const IS_MAC = /Macintosh|Mac OS X/.test(navigator.userAgent);
+const IS_WINDOWS = navigator.userAgent.includes("Windows");
+/** フォルダを見るアプリで表示する、の言葉 */
+const REVEAL_LABEL = IS_MAC ? "Finderで表示" : IS_WINDOWS ? "エクスプローラーで表示" : "ファイルマネージャーで表示";
+/** ゴミ箱の名前（Windows は「ごみ箱」） */
+const TRASH_NAME = IS_WINDOWS ? "ごみ箱" : "ゴミ箱";
+/** パソコン版の名前（食い違いの説明など） */
+const DESKTOP_NAME = IS_MAC ? "Mac" : "パソコン";
+/** キーの書き方を OS に合わせる：Mac は「⇧⌘K」のまま、Windows・Linux は「Ctrl+Shift+K」 */
+function keyLabel(s) {
+  if (IS_MAC) return s;
+  const keyName = { "↵": "Enter", "⌫": "Backspace", "⌦": "Delete" };
+  return s
+    .replace(/([⌃⌥⇧⌘]+)([↵⌫⌦]|[^\s（）、・：，。])?/g, (m, mods, k) => {
+      const parts = [];
+      if (/[⌃⌘]/.test(mods)) parts.push("Ctrl");
+      if (mods.includes("⌥")) parts.push("Alt");
+      if (mods.includes("⇧")) parts.push("Shift");
+      if (k) parts.push(keyName[k] || k);
+      // 「⌥クリック」のように後ろが言葉なら「Alt＋クリック」
+      return k && k.length === 1 && /[ぁ-んァ-ヶ一-龠]/.test(k) ? parts.slice(0, -1).join("+") + "+" + k : parts.join("+");
+    })
+    .replace(/[↵⌫⌦]/g, (k) => keyName[k]);
+}
+/** 画面の中の title と文字の ⌘ などを、OS に合わせて書き直す（起動のとき一度） */
+function localizeKeys(root) {
+  if (IS_MAC) return;
+  const re = /[⌃⌥⇧⌘↵⌫⌦]/;
+  for (const e of root.querySelectorAll("[title]")) if (re.test(e.title)) e.title = keyLabel(e.title);
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = w.nextNode(); n; n = w.nextNode()) if (re.test(n.nodeValue)) n.nodeValue = keyLabel(n.nodeValue);
+}
+localizeKeys(document.body);
+
 // ───────── 画面の切り替え（本棚・ページ一覧・対照編集・通し読み・一括OCR） ─────────
 const VIEWS = ["shelf", "book", "edit", "read", "ocr"];
 let currentView = null;
@@ -170,6 +205,10 @@ listen("ocr-progress", (ev) => {
     $("progress-text").textContent = `画像をコピー中 ${p.done}／${p.total}`;
     return;
   }
+  if (p.phase === "reread") {
+    $("progress-text").textContent = `字が少ない行を読み直し中 ${p.done}／${p.total} ページ　経過 ${fmtTime(p.elapsed)}`;
+    return;
+  }
   if (p.phase === "ruby") {
     $("progress-text").textContent = `ルビを読み取り中 ${p.done}／${p.total} ページ　経過 ${fmtTime(p.elapsed)}`;
     return;
@@ -293,7 +332,7 @@ function showMsg(msgEl, text, path) {
     const a = document.createElement("a");
     a.className = "link";
     a.textContent = path;
-    a.title = "Finderで表示";
+    a.title = REVEAL_LABEL;
     a.onclick = () => invoke("reveal", { path });
     line.append(a);
   }

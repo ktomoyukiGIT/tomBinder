@@ -2,11 +2,11 @@
 
 <p align="center"><img src="src-tauri/icons/src/icon.svg" width="200" alt="tomBinder のアイコン（リングのバインダーと赤ペンのチェック）"></p>
 
-**バージョン 0.9.0（公開ベータ）**：作者は Intel Mac（macOS Sequoia）と Android の実機で使っています。Apple Silicon の Mac ではまだ確かめていません。配布用のアプリ・エンジンパックは、まだ用意していません（ソースから作ります。[マニュアル](docs/manual/README.md)の「入れる」）。
+**バージョン 0.10.0（公開ベータ）**：作者は Intel Mac（macOS Sequoia）と Android の実機で使っています。Apple Silicon の Mac ではまだ確かめていません。配布用のアプリ・エンジンパックは、まだ用意していません（ソースから作ります。[マニュアル](docs/manual/README.md)の「入れる」）。
 
 **マニュアル**：[https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.html](https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.html)（ウェブで読む。[PDF](https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.pdf)）
 
-自炊した本（主に縦書きの日本語）の画像を OCR し、画像と見比べながら直して、1冊分の**青空文庫形式のテキスト**に組み立てる Mac 用アプリです。出先で確認・修正するための Android 版もあります。
+自炊した本（主に縦書きの日本語）の画像を OCR し、画像と見比べながら直して、1冊分の**青空文庫形式のテキスト**に組み立てる Mac 用アプリです（Windows・Linux でも動くようにしている途中で、まだ試しの段階です）。出先で確認・修正するための Android 版もあります。
 
 tomBinder は電子書籍を作るアプリではなく、電子書籍の**元になるテキスト**を組み立てるアプリです。注記（ルビ・傍点・字下げなど）も入れられますが、仕上げ（EPUB にすること）は別のアプリで行う前提です。作者は、青空文庫形式から EPUB を作る別のアプリ SoraEPUB と組み合わせて使っています。
 
@@ -25,6 +25,9 @@ tomBinder は電子書籍を作るアプリではなく、電子書籍の**元�
 ## 動かす環境
 
 - macOS（Intel Mac・macOS Sequoia で開発。Apple Silicon でも動く見込み）
+- Windows 10・11（x64）、Linux（x86_64。Ubuntu 22.04 以降）：**試しの段階**。テストとエンジンの入れ方は GitHub Actions で確かめています。Windows では、作ったアプリが起動するところまで確かめました（OCR などはまだ）。Linux の画面はまだ見ていません
+  - Windows：Visual Studio Build Tools（「C++ によるデスクトップ開発」）と WebView2（Windows 11 は入っている）
+  - Linux：WebKitGTK など（Ubuntu・Debian は `sudo apt install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf build-essential curl file`。ほかは [Tauri の前提条件](https://v2.tauri.app/start/prerequisites/)）
 - Rust と [Tauri v2](https://v2.tauri.app/) の CLI（`cargo install tauri-cli`）
 - OCR エンジン：NDLOCR-Lite（下の「OCR エンジン」）
 - Android 版：Android Studio（SDK・NDK）、Android 実機
@@ -39,11 +42,13 @@ cargo tauri dev      # Mac 版を動かす
 cargo tauri build    # .app を作る（src-tauri/target/release/bundle/macos/）
 ```
 
+Windows では `bundle/nsis/` にインストーラー（.exe）、Linux では `bundle/deb/`・`bundle/appimage/` に .deb・.AppImage ができます。GitHub Actions の **build**（手で動かす）でも、Windows・Linux 用を作って成果物に残せます（署名なし）。
+
 ### OCR エンジン
 
 OCR エンジンはアプリと別に入れます。どちらかの方法で。
 
-- **エンジンパック**（おすすめ）：`bash scripts/make_engine_pack.sh` で Python ごと入った zip を作り、アプリの ファイル＞OCRエンジンを入れる… で選ぶ
+- **エンジンパック**（おすすめ）：`bash scripts/make_engine_pack.sh` で Python ごと入った zip を作り、アプリの ファイル＞OCRエンジンを入れる… で選ぶ。パックは OS ごとで、Windows 用は `TARGET_OS=windows`、Linux 用は `TARGET_OS=linux` を付けて作る（どれも Mac で作れる）。GitHub Actions の **engine**（手で動かす）でも作れる
 - **開発用**：`bash scripts/setup_ndlocr.sh`（Python 3.11〜3.13 が要る）
 
 ### Android 版

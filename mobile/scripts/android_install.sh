@@ -15,6 +15,17 @@ if [ -z "$APK" ]; then
   exit 1
 fi
 echo "== スマホに入れる：$APK"
-adb install -r "$APK"
+# スマホが offline のあいだは、つながる（device になる）まで待つ。120秒で諦める
+if ! adb get-state 2>/dev/null | grep -q '^device$'; then
+  echo "スマホとつながるのを待っています（ケーブルを挿し直す・画面のロックを外す・USB デバッグを許可する）…"
+  for _ in $(seq 120); do
+    adb get-state 2>/dev/null | grep -q '^device$' && break
+    sleep 1
+  done
+  adb get-state 2>/dev/null | grep -q '^device$' || { echo "スマホとつながりませんでした（adb devices が offline のまま）" >&2; exit 1; }
+fi
+# Xiaomi（MIUI）などでは、流し込みながら入れる方法（streamed）が理由なしで失敗するので、
+# 先にファイルを送ってから入れる（--no-streaming）
+adb install -r --no-streaming "$APK"
 adb shell monkey -p jp.tomoyuki.tombinder.mobile -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || true
 echo "できました（スマホで tomBinder が開きます）"

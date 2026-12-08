@@ -1,6 +1,6 @@
 # 11. 通し読みと書き出し
 
-前：[10. 検索と置換・本の規則](10-search.md) ｜ [目次](README.md) ｜ 次：[12. Android 版・同期・食い違い](12-android.md)
+前：[10. 検索と置換・本の規則・校正](10-search.md) ｜ [目次](README.md) ｜ 次：[12. Android 版・同期・食い違い](12-android.md)
 
 ## 通し読み
 
@@ -73,4 +73,4 @@
 
 ---
 
-前：[10. 検索と置換・本の規則](10-search.md) ｜ [目次](README.md) ｜ 次：[12. Android 版・同期・食い違い](12-android.md)
+前：[10. 検索と置換・本の規則・校正](10-search.md) ｜ [目次](README.md) ｜ 次：[12. Android 版・同期・食い違い](12-android.md)

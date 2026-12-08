@@ -39,6 +39,15 @@ impl<'a> Builder<'a> {
     }
 }
 
+/// フォルダを見るアプリで表示する、の言葉（ui/main.js の REVEAL_LABEL と同じ）
+pub const REVEAL_LABEL: &str = if cfg!(target_os = "macos") {
+    "Finderで表示"
+} else if cfg!(windows) {
+    "エクスプローラーで表示"
+} else {
+    "ファイルマネージャーで表示"
+};
+
 /// 画面の状態に関係なく、最初から使える項目
 const ALWAYS: &[&str] = &["settings", "view_shelf", "view_ocr", "open_book", "open_folder", "open_pdf", "install_engine"];
 
@@ -56,7 +65,8 @@ pub const ROLES: [&str; 6] = ["本文", "見出し", "柱", "ノンブル", "そ
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let mut b = Builder { app, map: HashMap::new() };
 
-    // ── アプリ（macOS では最初のメニューがアプリ名のメニューになる）
+    // ── アプリ（macOS では最初のメニューがアプリ名のメニューになる。Windows・Linux にはないので、
+    //    設定…と終了はファイル、about はヘルプに置く）
     let about = AboutMetadata {
         name: Some("tomBinder".into()),
         version: Some(app.package_info().version.to_string()),
@@ -69,6 +79,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         ..Default::default()
     };
     let settings = b.it("settings", "設定…", Some("CmdOrCtrl+Comma"))?;
+    #[cfg(target_os = "macos")]
     let app_menu = SubmenuBuilder::new(app, "tomBinder")
         .about(Some(about))
         .separator()
@@ -96,10 +107,12 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .separator()
         .item(&b.it("read_ruby", "ルビを読む", None)?)
         .item(&b.it("export", "書き出し…", Some("CmdOrCtrl+Shift+E"))?)
-        .item(&b.it("reveal", "Finderで表示", None)?)
+        .item(&b.it("reveal", REVEAL_LABEL, None)?)
         .separator()
-        .item(&b.it("save", "保存", Some("CmdOrCtrl+S"))?)
-        .build()?;
+        .item(&b.it("save", "保存", Some("CmdOrCtrl+S"))?);
+    #[cfg(not(target_os = "macos"))]
+    let file = file.separator().item(&settings).separator().quit_with_text("終了");
+    let file = file.build()?;
 
     // ── 編集（取り消し〜すべて選択は標準のもの）
     let mut roles: Vec<CheckMenuItem<Wry>> = Vec::new();
@@ -120,6 +133,9 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .separator()
         .item(&b.it("search", "検索と置換…", Some("CmdOrCtrl+F"))?)
         .item(&b.it("rules", "この本の規則…", None)?)
+        .item(&b.it("proof", "校正…", Some("CmdOrCtrl+Shift+F"))?)
+        .item(&b.it("trail_next", "一覧の次の箇所", Some("CmdOrCtrl+G"))?)
+        .item(&b.it("trail_prev", "一覧の前の箇所", Some("CmdOrCtrl+Shift+G"))?)
         .separator()
         .item(&role_menu)
         .item(&b.ck("indent", "段落の頭（字下げあり）", None)?)
@@ -232,9 +248,16 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&b.it("back", "一覧へ戻る", None)?)
         .build()?;
 
-    let window = SubmenuBuilder::new(app, "ウインドウ").minimize_with_text("しまう").fullscreen_with_text("フルスクリーン").build()?;
-
-    let menu = Menu::with_items(app, &[&app_menu, &file, &edit, &annot, &view, &go, &window])?;
+    #[cfg(target_os = "macos")]
+    let menu = {
+        let window = SubmenuBuilder::new(app, "ウインドウ").minimize_with_text("しまう").fullscreen_with_text("フルスクリーン").build()?;
+        Menu::with_items(app, &[&app_menu, &file, &edit, &annot, &view, &go, &window])?
+    };
+    #[cfg(not(target_os = "macos"))]
+    let menu = {
+        let help = SubmenuBuilder::new(app, "ヘルプ").about_with_text("tomBinder について", Some(about)).build()?;
+        Menu::with_items(app, &[&file, &edit, &annot, &view, &go, &help])?
+    };
     *app.state::<MenuItems>().0.lock().unwrap() = b.map;
     Ok(menu)
 }

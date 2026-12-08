@@ -44,8 +44,8 @@ function frameHint(text) {
   h.textContent =
     text ??
     (FR.split
-      ? "区切りの位置をクリック（⇧で向きを変える・Escでやめる）"
-      : "空いたところをドラッグで足す・取っ手で大きさ・⌥クリックで分ける・⌫で消す");
+      ? keyLabel("区切りの位置をクリック（⇧で向きを変える・Escでやめる）")
+      : keyLabel("空いたところをドラッグで足す・取っ手で大きさ・⌥クリックで分ける・⌫で消す"));
   frameButtons();
 }
 

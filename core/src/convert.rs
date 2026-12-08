@@ -39,6 +39,9 @@ pub struct Page {
     /// 当てた本の規則（段階10③。Rule::key）。同じ規則は二度当てない。ないときは省く
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules_seen: Vec<String>,
+    /// 校正（proof.rs）で「これは正しい」とした箇所の印（proof::Issue の key）。次から一覧に出さない。ないときは省く
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proof_ok: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -248,13 +251,14 @@ pub fn fix_alpha(s: &str) -> String {
 pub const BANGS: &str = "！？‼⁉⁈⁇";
 
 /// 感嘆符・疑問符の後ろに全角の空白を入れるか（2026-11-13）。後ろが閉じ括弧・句読点・空白・
-/// 同じ感嘆符・疑問符・注記（［＃…］）・ルビ（《》）・ダッシュ・三点リーダーなら入れない
+/// 同じ感嘆符・疑問符・注記（［＃…］）・ルビ（《》）・ダッシュ・三点リーダーなら入れない。
+/// 引用符（" ”）も閉じ括弧と同じに見る（「！"」の " はほとんど閉じ。空白を入れると開きに見えてしまう）
 pub fn space_after_bang(prev: char, next: char) -> bool {
     BANGS.contains(prev)
         && !(BANGS.contains(next)
             || CLOSERS.contains(next)
             || next.is_whitespace()
-            || "、。，．・…‥―［《》｝〟".contains(next))
+            || "、。，．・…‥―［《》｝〟\"”".contains(next))
 }
 
 /// 日本語の行の文字の全角化（2026-11-13。fix_width・fix_alpha のあとに当てる）：
@@ -349,7 +353,13 @@ pub fn fix_quotes(lines: &mut [&mut String]) {
                     const PARTICLES: &str = "をにがはのともっ"; // 「でも」「かも」などの語頭と紛れる字は入れない
                     let p_part = prev.map_or(false, |p| PARTICLES.contains(p) || "、。".contains(p));
                     let n_part = next.map_or(false, |n| PARTICLES.contains(n));
-                    if prev.map_or(false, |p| p.is_whitespace() || OPEN_BRACKETS.contains(p)) {
+                    // 引用の中で、前が感嘆符・疑問符（間に空白があっても）なら閉じ（「〝ない！"」）
+                    let after_bang = i > 0
+                        && (BANGS.contains(chars[i - 1])
+                            || (chars[i - 1].is_whitespace() && i > 1 && BANGS.contains(chars[i - 2])));
+                    if open && after_bang {
+                        Some(false)
+                    } else if prev.map_or(false, |p| p.is_whitespace() || OPEN_BRACKETS.contains(p)) {
                         Some(true)
                     } else if next.map_or(false, |n| n.is_whitespace() || CLOSERS.contains(n) || "、，,.（(".contains(n))
                         || prev.map_or(false, |p| p == ')' || p == '）')
@@ -401,13 +411,70 @@ pub fn clean_cand(page: &Page, i: usize, raw: &str) -> String {
     texts.swap_remove(i)
 }
 
-/// 〝〟と引用符を同じに見る（ルビの自動挿入で「まだ手を入れていない行」かを見るため）
+/// 〝〟と引用符を同じに見る（ルビの自動挿入で「まだ手を入れていない行」かを見るため）。
+/// 引用符を〝〟にしたあとの英字・数字のそろえ直し（fix_page_quotes）も同じに見る
 pub fn same_as_ocr(text: &str, ocr: &str) -> bool {
-    let n = |s: &str| s.replace(['〝', '〟', '“', '”'], "\"");
-    n(text) == n(&clean_text(ocr))
+    let n = |s: &str| s.replace(['"', '“', '”', '〟'], "〝");
+    n(text) == fix_line(&n(&clean_text(ocr)))
 }
 
-/// 未確認のページの行に fix_width・fix_alpha・fix_marks・fix_quotes を当てる（2026-11-13。それより前に取り込んだページ用）。
+/// 縦中横（［＃縦中横］…［＃縦中横終わり］）の外だけに f を当てる。中の字（21、!? など）は半角のまま
+pub fn outside_tcy(s: &str, f: impl Fn(&str) -> String) -> String {
+    const OPEN: &str = "［＃縦中横］";
+    const CLOSE: &str = "［＃縦中横終わり］";
+    if !s.contains(OPEN) {
+        return f(s);
+    }
+    let mut out = String::with_capacity(s.len() + 8);
+    let mut rest = s;
+    while let Some(i) = rest.find(OPEN) {
+        out.push_str(&f(&rest[..i]));
+        let after = &rest[i..];
+        let j = after.find(CLOSE).map_or(after.len(), |j| j + CLOSE.len());
+        out.push_str(&after[..j]);
+        rest = &after[j..];
+    }
+    out.push_str(&f(rest));
+    out
+}
+
+/// 日本語の行の文字の全角化（fix_width・fix_alpha・fix_marks）を、縦中横の外に当てる。
+/// 未確認のページを開いたとき（fill_width）と、校正の「取り込みの規則」（proof.rs）で使う
+pub fn fix_line(s: &str) -> String {
+    outside_tcy(s, |x| fix_marks(&fix_alpha(&fix_width(x))))
+}
+
+/// 括弧だけの行（割注のあとの「)」など）は、行の中に日本語がなくて fix_width で全角にならないので、
+/// 前の行の終わりか次の行の頭が日本語の文字なら全角にする
+pub fn fix_lone_parens(texts: &mut [&mut String]) {
+    for i in 0..texts.len() {
+        let t = texts[i].trim();
+        if t.is_empty() || !t.chars().all(|c| c == '(' || c == ')' || c.is_whitespace()) {
+            continue;
+        }
+        let ja = |c: Option<char>| c.map_or(false, |c| !c.is_ascii() && !c.is_whitespace());
+        let prev = i.checked_sub(1).and_then(|k| texts[k].trim_end().chars().last());
+        let next = texts.get(i + 1).and_then(|n| n.trim_start().chars().next());
+        if ja(prev) || ja(next) {
+            *texts[i] = texts[i].replace('(', "（").replace(')', "）");
+        }
+    }
+}
+
+/// ページの行の引用符を〝〟にし（fix_quotes）、変わった行の英字・数字をそろえ直す
+/// （「"ON"」の ON は、引用符が半角のうちは英文の中に見えて全角にならないため）
+fn fix_page_quotes(texts: &mut [&mut String]) {
+    let before: Vec<String> = texts.iter().map(|t| t.to_string()).collect();
+    fix_lone_parens(texts);
+    fix_quotes(texts);
+    for (t, b) in texts.iter_mut().zip(before) {
+        if **t != b {
+            **t = fix_line(t);
+        }
+    }
+}
+
+/// 未確認のページの行に fix_line・fix_quotes を当てる（2026-11-13。それより前に取り込んだページ用）。
 /// 確認済みのページは触らない。何か変えたら true（ファイルには次に保存したときに書かれる）
 pub fn fill_width(page: &mut Page) -> bool {
     if page.status == "確認済み" {
@@ -415,7 +482,7 @@ pub fn fill_width(page: &mut Page) -> bool {
     }
     let mut changed = false;
     for l in page.lines.iter_mut() {
-        let t = fix_marks(&fix_alpha(&fix_width(&l.text)));
+        let t = fix_line(&l.text);
         if t != l.text {
             l.text = t;
             changed = true;
@@ -424,7 +491,7 @@ pub fn fill_width(page: &mut Page) -> bool {
     let before: Vec<String> = page.lines.iter().map(|l| l.text.clone()).collect();
     let mut texts: Vec<&mut String> =
         page.lines.iter_mut().filter(|l| !is_skipped_role(&l.role)).map(|l| &mut l.text).collect();
-    fix_quotes(&mut texts);
+    fix_page_quotes(&mut texts);
     changed || page.lines.iter().zip(before).any(|(l, b)| l.text != b)
 }
 
@@ -652,7 +719,7 @@ pub fn convert_xml(xml: &str, image_name: &str) -> Result<Page, String> {
     {
         let mut texts: Vec<&mut String> =
             lines.iter_mut().filter(|l| !is_skipped_role(&l.role)).map(|l| &mut l.text).collect();
-        fix_quotes(&mut texts);
+        fix_page_quotes(&mut texts);
     }
     // 割注のすぐ後の本文（同じ列の下の部分）は、段の途中から始まるが段落の頭ではない
     for i in 0..lines.len() {
@@ -687,6 +754,7 @@ pub fn convert_xml(xml: &str, image_name: &str) -> Result<Page, String> {
         reocr: None,
         blank_read: true,
         rules_seen: Vec::new(),
+        proof_ok: Vec::new(),
     };
     sync_last_join(&mut page);
     Ok(page)
@@ -1198,6 +1266,7 @@ mod tests {
             reocr: None,
             blank_read: false,
             rules_seen: Vec::new(),
+            proof_ok: Vec::new(),
         };
         assert!(!fill_blanks(&mut page) && page.blank_read && page.lines.iter().all(|l| l.blank == 0));
         page.status = "未確認".into();
@@ -1272,6 +1341,7 @@ mod tests {
             reocr: None,
             blank_read: false,
             rules_seen: Vec::new(),
+            proof_ok: Vec::new(),
         };
         assert!(fix_warichu_order(&mut page));
         let order: Vec<String> = page.lines.iter().map(|l| l.text.chars().take(2).collect()).collect();
@@ -1492,5 +1562,30 @@ mod tests {
             println!("{id}: {}行", p.lines.len());
         }
     }
-}
 
+    #[test]
+    fn tcy_and_quotes() {
+        // 縦中横の中は半角のまま（外は全角にする）
+        assert_eq!(fix_line("第3章［＃縦中横］21［＃縦中横終わり］日"), "第３章［＃縦中横］21［＃縦中横終わり］日");
+        assert_eq!(fix_line("あ［＃縦中横］!?［＃縦中横終わり］い"), "あ［＃縦中横］!?［＃縦中横終わり］い");
+        // 引用符を〝〟にしたら、中の大文字の英字も全角に
+        let mut a = "スイッチが\"ON\"になった".to_string();
+        fix_page_quotes(&mut [&mut a]);
+        assert_eq!(a, "スイッチが〝ＯＮ〟になった");
+        assert!(same_as_ocr(&a, "スイッチが\"ON\"になった"));
+        // ！？のあとの引用符は閉じ。空白を入れず、後ろの引用符の向きもずれない
+        let mut a = fix_line("\"でしょうか?\"聞かれた人が\"チャーチル\"と答えた");
+        fix_page_quotes(&mut [&mut a]);
+        assert_eq!(a, "〝でしょうか？〟聞かれた人が〝チャーチル〟と答えた");
+        let mut a = "〝ない！　\"と言った".to_string();
+        fix_page_quotes(&mut [&mut a]);
+        assert_eq!(a, "〝ない！　〟と言った");
+        // 割注のあとの括弧だけの行も全角に
+        let (mut a, mut b, mut c) = ("すること（".to_string(), "歌詞より".to_string(), ")".to_string());
+        fix_page_quotes(&mut [&mut a, &mut b, &mut c]);
+        assert_eq!(c, "）");
+        let mut d = ")".to_string();
+        fix_page_quotes(&mut [&mut d]);
+        assert_eq!(d, ")");
+    }
+}

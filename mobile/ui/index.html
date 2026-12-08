@@ -154,6 +154,19 @@
       <div id="sr-list"></div>
     </section>
 
+    <!-- 校正の一覧（仕様書15章。候補で直すのは Mac で） -->
+    <section id="view-proof" class="view" hidden>
+      <div class="pad sr-form">
+        <select id="pf-kind"></select>
+        <div class="sr-opts">
+          <label><input type="checkbox" id="pf-todo" /> 未確認だけ</label>
+          <label><input type="checkbox" id="pf-withok" /> 「正しい」も出す</label>
+        </div>
+        <div id="pf-msg" class="muted"></div>
+      </div>
+      <div id="pf-list"></div>
+    </section>
+
     <!-- 食い違ったページの選択（段階8の③） -->
     <section id="view-conflict" class="view" hidden>
       <div id="cf-box" class="pad"></div>
@@ -188,5 +201,6 @@
   <script src="annot.js"></script>
   <script src="tate.js"></script>
   <script src="search.js"></script>
+  <script src="proof.js"></script>
 </body>
 </html>

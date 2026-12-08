@@ -32,6 +32,9 @@ function menuStateNow() {
   set("save", pg);
   set("search", inBook);
   set("rules", inBook);
+  set("proof", inBook);
+  set("trail_next", window.trailCan && window.trailCan(1));
+  set("trail_prev", window.trailCan && window.trailCan(-1));
 
   for (const r of ROLES) set("role:" + r, !!line, line && line.role === r);
   set("indent", !!line, line && line.indent);
@@ -136,7 +139,10 @@ const MENU_ACTIONS = {
   reveal: () => currentBook() && invoke("reveal", { path: currentBook().dir }),
   save: () => flushSave(),
   search: () => window.openSearch(),
+  trail_next: () => window.trailStep(1),
+  trail_prev: () => window.trailStep(-1),
   rules: () => window.openRules(),
+  proof: () => window.openProof(),
 
   indent: () => ED.sel >= 0 && setIndent(ED.sel, !ED.page.lines[ED.sel].indent),
   join: () => ED.page && ED.sel >= 0 && setJoin(ED.sel, !ED.page.lines[ED.sel].joins),

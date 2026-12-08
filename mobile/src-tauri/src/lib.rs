@@ -132,6 +132,35 @@ async fn search_book(dir: String, query: tombinder_core::search::Query) -> Resul
     tombinder_core::search::find(Path::new(&dir), &query)
 }
 
+/// 校正の一覧（仕様書15章。字が少ない行の読み直しと、全角半角の「この本ではどちらでもよい」は Mac で）
+#[tauri::command]
+async fn proof_book(dir: String, options: tombinder_core::proof::Options) -> Result<Vec<tombinder_core::proof::Issue>, String> {
+    tombinder_core::proof::check(Path::new(&dir), &options)
+}
+
+/// アプリを閉じる（本棚で Android の「戻る」を押したとき）
+#[tauri::command]
+fn exit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+/// 候補で直す・つなぐ（Mac と同じ。edited_by は Android）
+#[tauri::command]
+async fn proof_apply(dir: String, fixes: Vec<tombinder_core::proof::Fix>) -> Result<tombinder_core::proof::FixOut, String> {
+    tombinder_core::proof::apply(Path::new(&dir), fixes, "Android")
+}
+
+/// 字が少ない行に「読み直す」の印を付ける・外す（読み直しは Mac で）
+#[tauri::command]
+async fn proof_flag(dir: String, items: Vec<tombinder_core::proof::FlagItem>, on: bool) -> Result<usize, String> {
+    tombinder_core::proof::flag(Path::new(&dir), items, on, "Android")
+}
+
+#[tauri::command]
+async fn proof_accept(dir: String, items: Vec<tombinder_core::proof::Accept>, ok: bool) -> Result<Vec<String>, String> {
+    tombinder_core::proof::accept(Path::new(&dir), items, ok, "Android")
+}
+
 // ───────── 食い違ったページ（段階8の③） ─────────
 
 #[tauri::command]
@@ -201,6 +230,11 @@ pub fn run() {
             page_preview,
             book_text,
             search_book,
+            exit_app,
+            proof_book,
+            proof_apply,
+            proof_flag,
+            proof_accept,
             conflict_view,
             resolve_conflict
         ])

@@ -2,11 +2,12 @@
 # tomBinder の「エンジンパック」（OCRエンジン一式の zip）を作る。（段階6、仕様書7章）
 #
 #   中身：場所を移しても動く Python（python-build-standalone）＋ 依存ライブラリ ＋ NDLOCR-Lite（ocr.py・モデル）
-#   使い方：アプリの「OCRエンジンを入れる…」でこの zip を選ぶ。利用者の Mac に Python は要らない
+#   使い方：アプリの「OCRエンジンを入れる…」でこの zip を選ぶ。利用者のパソコンに Python は要らない
 #
-#   bash scripts/make_engine_pack.sh            → dist/tomBinder-engine-macos-x86_64-YYYYMMDD.zip
+#   bash scripts/make_engine_pack.sh                     → dist/tomBinder-engine-macos-x86_64-YYYYMMDD.zip
+#   TARGET_OS=windows bash scripts/make_engine_pack.sh  → dist/tomBinder-engine-windows-x86_64-YYYYMMDD.zip
 #
-# Mac でも Linux でも作れる（ライブラリは pip の --platform 指定で、対象の Mac 用のものを取ってくる）。
+# どの OS 用のパックも、Mac でも Linux でも作れる（ライブラリは pip の --platform 指定で、対象の OS 用のものを取ってくる）。
 # 変えられる設定（環境変数）：
 #   ARCH=x86_64|arm64        対象の CPU（初期値 x86_64＝Intel Mac）
 #   PY_VERSION / PBS_TAG     Python の版と python-build-standalone のリリース名
@@ -14,7 +15,7 @@
 #   MAC_MIN                  対象の macOS の最低版（onnxruntime 1.23.2 の Intel 版は 13.0 以上）
 #   OUT                      zip を置くフォルダ（初期値 dist/）
 #   NDL_REF                  ndlocr-lite のブランチ・タグ（初期値 master の最新）
-#   TARGET_OS=linux          テスト用：Linux（x86_64）向けのパックを作る
+#   TARGET_OS=linux|windows  Linux（x86_64）・Windows（x86_64）向けのパックを作る（初期値 macos）
 set -euo pipefail
 
 ARCH="${ARCH:-x86_64}"
@@ -40,7 +41,9 @@ case "$TARGET_OS" in
     esac;;
   linux)
     PBS_TRIPLE="x86_64-unknown-linux-gnu"; PIP_PLAT="manylinux_2_28_x86_64 manylinux_2_17_x86_64 manylinux2014_x86_64"; MF_ARCH="x86_64";;
-  *) echo "TARGET_OS は macos か linux"; exit 1;;
+  windows)
+    PBS_TRIPLE="x86_64-pc-windows-msvc"; PIP_PLAT="win_amd64"; MF_ARCH="x86_64";;
+  *) echo "TARGET_OS は macos・linux・windows のどれか"; exit 1;;
 esac
 NAME="tomBinder-engine-${TARGET_OS}-${MF_ARCH}-${STAMP}"
 PBS_URL="${PBS_URL:-https://github.com/astral-sh/python-build-standalone/releases/download/${PBS_TAG}/cpython-${PY_VERSION}%2B${PBS_TAG}-${PBS_TRIPLE}-install_only_stripped.tar.gz}"
@@ -56,9 +59,15 @@ mkdir -p "$ROOT" "$OUT"
 say "Python ${PY_VERSION}（${PBS_TRIPLE}）を取得しています"
 curl -fsSL --retry 3 -o "$WORK/python.tar.gz" "$PBS_URL"
 tar -xzf "$WORK/python.tar.gz" -C "$ROOT"      # → $ROOT/python/
-PYBIN="python/bin/python${PYMM}"
+# Windows の Python は中の並びが違う（python.exe が直下、ライブラリは Lib/）
+if [ "$TARGET_OS" = windows ]; then
+  PYBIN="python/python.exe"
+  SITE="$ROOT/python/Lib/site-packages"
+else
+  PYBIN="python/bin/python${PYMM}"
+  SITE="$ROOT/python/lib/python${PYMM}/site-packages"
+fi
 [ -f "$ROOT/$PYBIN" ] || { echo "Python が見つかりません：$PYBIN"; exit 1; }
-SITE="$ROOT/python/lib/python${PYMM}/site-packages"
 
 # --- 2. NDLOCR-Lite ---
 say "NDLOCR-Lite を取得しています（約160MB）"
@@ -77,11 +86,13 @@ mkdir -p "$ROOT/LICENSES"
 for f in LICENCE LICENCE_DEPENDENCEIES; do
   [ -f "$WORK/ndlocr-lite/$f" ] && cp "$WORK/ndlocr-lite/$f" "$ROOT/LICENSES/ndlocr-lite_$f.txt"
 done
-[ -f "$ROOT/python/lib/python${PYMM}/LICENSE.txt" ] && cp "$ROOT/python/lib/python${PYMM}/LICENSE.txt" "$ROOT/LICENSES/python_LICENSE.txt"
+for f in "$ROOT/python/lib/python${PYMM}/LICENSE.txt" "$ROOT/python/LICENSE.txt"; do
+  [ -f "$f" ] && { cp "$f" "$ROOT/LICENSES/python_LICENSE.txt"; break; }
+done
 
-# --- 3. 依存ライブラリ（対象の Mac 用の wheel だけを使う） ---
+# --- 3. 依存ライブラリ（対象の OS 用の wheel だけを使う） ---
 # GUI 用の flet は使わない。cryptography は pypdf の暗号化PDF用で、ocr.py には要らない（Intel Mac 用の wheel もない）
-# onnxruntime は Mac 用の版に置き換える（requirements.txt の環境マーカーは作る側の環境で判定されてしまうため）
+# onnxruntime は決めた版に置き換える（requirements.txt の環境マーカーは作る側の環境で判定されてしまうため）
 grep -vE '^(flet|onnxruntime|cryptography)' "$WORK/ndlocr-lite/requirements.txt" > "$WORK/req.txt"
 echo "onnxruntime==${ORT_VERSION}" >> "$WORK/req.txt"
 say "ライブラリを入れています（${PIP_PLAT}・${PYTAG}）"
@@ -98,7 +109,7 @@ PIP_ARGS=(install -q --no-compile --disable-pip-version-check --target "$SITE"
   -r "$WORK/req.txt")
 "$RUNPY" -m pip "${PIP_ARGS[@]}"
 ORT_GOT="$(ls "$SITE" | sed -n 's/^onnxruntime-\(.*\)\.dist-info$/\1/p' | head -1)"
-rm -rf "$SITE/bin"   # --target で入る小さな起動スクリプト（使わない）
+rm -rf "$SITE/bin" "$SITE/Scripts"   # --target で入る小さな起動スクリプト（使わない）
 
 # --- 4. 説明書き ---
 cat > "$ROOT/manifest.json" <<JSON
@@ -114,11 +125,16 @@ cat > "$ROOT/manifest.json" <<JSON
   "ndlocr": "${NDL_VERSION:+v$NDL_VERSION }${NDL_COMMIT}"
 }
 JSON
+case "$TARGET_OS" in
+  windows) PLACE='%APPDATA%\tomBinder\engine\';;
+  linux) PLACE='~/.local/share/tomBinder/engine/';;
+  *) PLACE='~/Library/Application Support/tomBinder/engine/';;
+esac
 cat > "$ROOT/README.txt" <<TXT
 tomBinder エンジンパック（${TARGET_OS} ${MF_ARCH}、${STAMP}）
 
 tomBinder の「OCRエンジンを入れる…」でこの zip を選ぶと、
-~/Library/Application Support/tomBinder/engine/ に展開され、設定も自動で合わせられます。
+${PLACE} に展開され、設定も自動で合わせられます。
 
 中身
   python/            Python ${PY_VERSION}（python-build-standalone）と依存ライブラリ（onnxruntime ${ORT_GOT:-$ORT_VERSION} など）
@@ -138,7 +154,7 @@ rm -f "$ZIP"
 SIZE="$(du -h "$ZIP" | cut -f1)"
 cat <<MSG
 
-できました：$ZIP（$SIZE）
+できました：${ZIP}（${SIZE}）
   Python ${PY_VERSION} / onnxruntime ${ORT_GOT:-$ORT_VERSION} / NDLOCR-Lite ${NDL_VERSION:+v$NDL_VERSION }${NDL_COMMIT}
 tomBinder の「OCRエンジンを入れる…」でこの zip を選んでください。
 MSG

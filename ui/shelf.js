@@ -73,13 +73,13 @@ function shelfContextMenu(b, e) {
   shelfCtx = b;
   const items = [
     { id: "shelf_open", label: "開く" },
-    { id: "shelf_reveal", label: "処理データフォルダをFinderで表示" },
+    { id: "shelf_reveal", label: "処理データフォルダを" + REVEAL_LABEL },
   ];
   if (!b.inplace) items.push({ id: "shelf_move", label: "対象フォルダの中へ移す…", enabled: b.source_exists && b.pages > 0 });
   items.push({ id: "shelf_meta", label: "書名・著者を直す…", enabled: b.pages > 0 });
   items.push({ sep: true });
   if (b.inplace) items.push({ id: "shelf_unlist", label: "本棚から外す（ファイルは残す）" });
-  items.push({ id: "shelf_delete", label: "削除…（処理データをゴミ箱へ）" });
+  items.push({ id: "shelf_delete", label: `削除…（処理データを${TRASH_NAME}へ）` });
   invoke("popup_menu", { items }).catch(() => {});
 }
 window.shelfAction = async (id) => {
@@ -105,7 +105,7 @@ window.shelfAction = async (id) => {
   if (id === "shelf_delete") {
     try {
       const done = await invoke("delete_book", { dir: b.dir });
-      if (done) showMsg($("shelf-msg"), `「${b.title}」をゴミ箱に入れました`);
+      if (done) showMsg($("shelf-msg"), `「${b.title}」を${TRASH_NAME}に入れました`);
     } catch (e) {
       showMsg($("shelf-msg"), String(e));
     }
@@ -195,7 +195,7 @@ function renderGrid() {
     // 両方で直したページ（Syncthing の食い違い。段階8の③）：押すと残すほうを選ぶ
     if (p.conflicts) {
       const cb = el("span", "badge conflict", "食い違い");
-      cb.title = "Mac と Android の両方で直されたページです。押すと残すほうを選べます";
+      cb.title = `${DESKTOP_NAME} と Android の両方で直されたページです。押すと残すほうを選べます`;
       th.append(cb);
     }
     if (p.reocr != null) {
@@ -409,7 +409,11 @@ listen("ocr-progress", (ev) => {
   const p = ev.payload;
   $("book-msg").hidden = false;
   $("book-msg").textContent =
-    p.phase === "ruby" ? `ルビを読み取っています… ${p.done}／${p.total} ページ` : `OCR中… ${p.done}／${p.total} ページ`;
+    p.phase === "ruby"
+      ? `ルビを読み取っています… ${p.done}／${p.total} ページ`
+      : p.phase === "reread"
+        ? `字が少ない行を読み直しています… ${p.done}／${p.total} ページ`
+        : `OCR中… ${p.done}／${p.total} ページ`;
 });
 listen("ocr-done", async (ev) => {
   if (!bookOcr) return;

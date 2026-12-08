@@ -47,6 +47,9 @@ pub struct Project {
     /// この本の規則（段階10③。検索・置換の「この本の規則として覚える」）。ないときは省く
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rules: Vec<Rule>,
+    /// 校正で「この本ではどちらでもよい」とした語のまとまり（proof::Issue の group。全角半角の不ぞろいなど）。ないときは省く
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub proof_ok: Vec<String>,
 }
 
 /// 本の規則（段階10③）：kind が "text" なら文字列を、"pair" なら括弧の対（from・to は「開き…閉じ」）を置き換える
@@ -319,6 +322,7 @@ pub fn prepare_book(
         pages,
         ocr: OcrInfo { engine: "NDLOCR-Lite".into(), finished: None },
         rules: Vec::new(),
+        proof_ok: Vec::new(),
     };
 
     // 対象フォルダの中に作る
@@ -502,6 +506,7 @@ mod tests {
                 pages: entries,
                 ocr: OcrInfo::default(),
                 rules: Vec::new(),
+                proof_ok: Vec::new(),
             },
         };
         ob.save().unwrap();

@@ -123,6 +123,63 @@ pub fn read_lines(settings: &Settings, dir: &Path, id: &str, lines: &[usize]) ->
 
 // ───────── まとめて読み直す（2026-11-14） ─────────
 
+/// ページごとの読み直し（jobs）を、モデルを一度だけ読み込んで読む。1ページ読むごとに progress(done, total)
+fn run_jobs(settings: &Settings, jobs: Vec<serde_json::Value>, progress: impl Fn(usize, usize)) -> Result<JobsOut, String> {
+    let total = jobs.len();
+    let script = script_path()?;
+    let mut child = crate::settings::python_command(settings)
+        .arg(&script)
+        .arg("--src")
+        .arg(&settings.ndlocr_src)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|e| format!("NDLOCR-Lite を起動できません：{e}"))?;
+    child
+        .stdin
+        .take()
+        .ok_or("入力を渡せません")?
+        .write_all(serde_json::json!({ "jobs": jobs }).to_string().as_bytes())
+        .map_err(|e| e.to_string())?;
+    // エラー出力は別のスレッドで読む（たまると子が止まるため）
+    let mut err_pipe = child.stderr.take().ok_or("エラー出力を読めません")?;
+    let err_thread = std::thread::spawn(move || {
+        let mut s = String::new();
+        let _ = err_pipe.read_to_string(&mut s);
+        s
+    });
+    progress(0, total);
+    let mut out: Option<JobsOut> = None;
+    let stdout = child.stdout.take().ok_or("出力を読めません")?;
+    for line in std::io::BufReader::new(stdout).lines() {
+        let line = line.map_err(|e| e.to_string())?;
+        let t = line.trim_start();
+        if !t.starts_with('{') {
+            continue;
+        }
+        if t.starts_with("{\"done\"") {
+            if let Ok(v) = serde_json::from_str::<serde_json::Value>(t) {
+                progress(v["done"].as_u64().unwrap_or(0) as usize, total);
+            }
+        } else if let Ok(o) = serde_json::from_str::<JobsOut>(t) {
+            out = Some(o);
+        }
+    }
+    let status = child.wait().map_err(|e| e.to_string())?;
+    let err = err_thread.join().unwrap_or_default();
+    let out = match out {
+        Some(o) if status.success() => o,
+        _ => {
+            return Err(format!(
+                "行を読み直せませんでした：{}",
+                err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("")
+            ))
+        }
+    };
+    Ok(out)
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct FlagReport {
     /// 読み直したページ・行の数
@@ -160,58 +217,9 @@ pub fn read_flagged(app: &AppHandle, settings: &Settings, dir: &Path) -> Result<
         j["id"] = serde_json::json!(id);
         jobs.push(j);
     }
-    let script = script_path()?;
-    let mut child = crate::settings::python_command(settings)
-        .arg(&script)
-        .arg("--src")
-        .arg(&settings.ndlocr_src)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("NDLOCR-Lite を起動できません：{e}"))?;
-    child
-        .stdin
-        .take()
-        .ok_or("入力を渡せません")?
-        .write_all(serde_json::json!({ "jobs": jobs }).to_string().as_bytes())
-        .map_err(|e| e.to_string())?;
-    // エラー出力は別のスレッドで読む（たまると子が止まるため）
-    let mut err_pipe = child.stderr.take().ok_or("エラー出力を読めません")?;
-    let err_thread = std::thread::spawn(move || {
-        let mut s = String::new();
-        let _ = err_pipe.read_to_string(&mut s);
-        s
-    });
-    let total = todo.len();
-    let _ = app.emit("reread-progress", serde_json::json!({ "done": 0, "total": total }));
-    let mut out: Option<JobsOut> = None;
-    let stdout = child.stdout.take().ok_or("出力を読めません")?;
-    for line in std::io::BufReader::new(stdout).lines() {
-        let line = line.map_err(|e| e.to_string())?;
-        let t = line.trim_start();
-        if !t.starts_with('{') {
-            continue;
-        }
-        if t.starts_with("{\"done\"") {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(t) {
-                let _ = app.emit("reread-progress", v);
-            }
-        } else if let Ok(o) = serde_json::from_str::<JobsOut>(t) {
-            out = Some(o);
-        }
-    }
-    let status = child.wait().map_err(|e| e.to_string())?;
-    let err = err_thread.join().unwrap_or_default();
-    let out = match out {
-        Some(o) if status.success() => o,
-        _ => {
-            return Err(format!(
-                "行を読み直せませんでした：{}",
-                err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("")
-            ))
-        }
-    };
+    let out = run_jobs(settings, jobs, |done, total| {
+        let _ = app.emit("reread-progress", serde_json::json!({ "done": done, "total": total }));
+    })?;
     let mut rep = FlagReport { pages: 0, lines: 0, errors: vec![] };
     for j in out.jobs {
         let no = book.project.pages.iter().position(|p| p.id == j.id).map_or(j.id.clone(), |i| (i + 1).to_string());
@@ -236,4 +244,116 @@ pub fn read_flagged(app: &AppHandle, settings: &Settings, dir: &Path) -> Result<
         }
     }
     Ok(rep)
+}
+
+// ───────── 校正の「字が少ない行」を読み直す ─────────
+
+/// 校正で読み直した行の候補（よさそうな順。今の読みと同じものは除く）
+#[derive(Debug, Clone, Serialize)]
+pub struct ProofRead {
+    pub id: String,
+    pub line: usize,
+    pub fixes: Vec<String>,
+    /// 先頭から何個が、よさそうな候補か（元の読みを含み、今より長い）
+    pub good: usize,
+}
+
+/// 校正の箇所（ページ・行）を読み直し、候補を取り込みと同じに整えて、元の読みを含み字数が枠に合うものを先に並べる
+/// （tombinder_core::proof::rank_rereads）。ファイルは変えない（直すのは校正の「直す」で）。
+/// 1ページ読むごとに "proof-reread-progress"（{done, total}）を送る
+pub fn read_for_proof(app: &AppHandle, settings: &Settings, dir: &Path, items: &[(String, usize)]) -> Result<Vec<ProofRead>, String> {
+    let book = Book::open(dir)?;
+    let mut todo: Vec<(String, Vec<usize>)> = Vec::new();
+    for (id, line) in items {
+        match todo.iter_mut().find(|(i, _)| i == id) {
+            Some((_, ls)) => ls.push(*line),
+            None => todo.push((id.clone(), vec![*line])),
+        }
+    }
+    if todo.is_empty() {
+        return Ok(vec![]);
+    }
+    ensure_rubies(settings, dir, &book, &todo);
+    let mut jobs = Vec::new();
+    for (id, lines) in &todo {
+        let mut j = request(&book, id, lines)?;
+        j["id"] = serde_json::json!(id);
+        jobs.push(j);
+    }
+    let out = run_jobs(settings, jobs, |done, total| {
+        let _ = app.emit("proof-reread-progress", serde_json::json!({ "done": done, "total": total }));
+    })?;
+    let mut res = Vec::new();
+    for j in out.jobs {
+        if j.error.is_some() {
+            continue;
+        }
+        let page = crate::library::read_page_full(&book, &j.id)?;
+        for r in j.results {
+            let Some(l) = page.lines.get(r.key) else { continue };
+            let cs = r.candidates.into_iter().map(|c| tombinder_core::convert::Cand { text: c.text, how: c.how }).collect();
+            let texts: Vec<String> = tombinder_core::library::clean_cands(&page, r.key, cs, &book.project.rules)
+                .into_iter()
+                .map(|c| c.text)
+                .filter(|t| *t != l.text)
+                .collect();
+            let exp = tombinder_core::proof::expected_chars(&page, r.key).unwrap_or(0);
+            let (fixes, good) = tombinder_core::proof::rank_rereads(&l.text, texts, exp);
+            res.push(ProofRead { id: j.id.clone(), line: r.key, fixes, good });
+        }
+    }
+    Ok(res)
+}
+
+// ───────── OCR のあとに、字が少ない行を自動で読み直す ─────────
+
+/// ids のページ（OCR したばかりのページ）の字が少ない行（tombinder_core::proof::short_lines）を読み直し、
+/// 読み落としのない読み（proof::pick_reread）が見つかった行は、その読みにする（library::store_rereads）。
+/// 1ページ読むごとに progress(done, total)。(読み直した行の数, 直した行の数) を返す
+pub fn reread_short(settings: &Settings, dir: &Path, ids: &[String], progress: impl Fn(usize, usize)) -> Result<(usize, usize), String> {
+    let book = Book::open(dir)?;
+    let mut todo: Vec<(String, Vec<usize>)> = Vec::new();
+    for id in ids {
+        let Ok(page) = crate::library::read_page_full(&book, id) else { continue };
+        if page.status == "確認済み" {
+            continue;
+        }
+        let ls = tombinder_core::proof::short_lines(&page);
+        if !ls.is_empty() {
+            todo.push((id.clone(), ls));
+        }
+    }
+    let n: usize = todo.iter().map(|(_, ls)| ls.len()).sum();
+    if n == 0 {
+        return Ok((0, 0));
+    }
+    let mut jobs = Vec::new();
+    for (id, lines) in &todo {
+        let mut j = request(&book, id, lines)?;
+        j["id"] = serde_json::json!(id);
+        jobs.push(j);
+    }
+    let out = run_jobs(settings, jobs, progress)?;
+    let mut fixed = 0;
+    for j in out.jobs {
+        if j.error.is_some() {
+            continue;
+        }
+        let page = crate::library::read_page_full(&book, &j.id)?;
+        let mut picks = Vec::new();
+        for r in j.results {
+            let Some(l) = page.lines.get(r.key) else { continue };
+            let cs = r.candidates.into_iter().map(|c| tombinder_core::convert::Cand { text: c.text, how: c.how }).collect();
+            let texts: Vec<String> =
+                tombinder_core::library::clean_cands(&page, r.key, cs, &book.project.rules).into_iter().map(|c| c.text).collect();
+            let exp = tombinder_core::proof::expected_chars(&page, r.key).unwrap_or(0);
+            if let Some(t) = tombinder_core::proof::pick_reread(&l.text, texts, exp) {
+                picks.push((r.key, l.text.clone(), t));
+            }
+        }
+        if !picks.is_empty() {
+            fixed += tombinder_core::library::store_rereads(dir, &j.id, picks)?;
+        }
+    }
+    Ok((n, fixed))
 }

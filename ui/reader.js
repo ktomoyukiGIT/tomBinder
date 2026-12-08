@@ -148,7 +148,7 @@ window.exportBook = async (msgEl) => {
   msgEl.append(`書き出しました（${r.paras}段落・${r.chars.toLocaleString()}字）：`);
   const a = el("a", "link", r.path);
   a.onclick = () => invoke("reveal", { path: r.path });
-  a.title = "Finderで表示";
+  a.title = REVEAL_LABEL;
   msgEl.append(a);
   const warn = [];
   if (r.unchecked) warn.push(`未確認のページが ${r.unchecked} あります`);
