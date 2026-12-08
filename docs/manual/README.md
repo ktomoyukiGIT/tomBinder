@@ -4,7 +4,7 @@
 
 1つにまとめた版もあります：[HTML](tomBinder-manual.html)（ブラウザで開く）・[PDF](tomBinder-manual.pdf)（印刷用）。ウェブでは [https://ktomoyukigit.github.io/tomBinder/](https://ktomoyukigit.github.io/tomBinder/) から読めます。
 
-> 公開ベータ（0.9）です。作者は Intel Mac（macOS Sequoia）と Android の実機で使っています。Apple Silicon の Mac ではまだ確かめていません。
+> 公開ベータです。作者は Intel Mac（macOS Sequoia）と Android の実機で使っています。Apple Silicon の Mac ではまだ確かめていません。
 
 ## 目次
 
