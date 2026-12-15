@@ -2,7 +2,7 @@
 // 画像の切り抜きと見比べて、候補で直す・つなぐ・「正しい」（Mac と同じ。字が少ない行の読み直しと、
 // 全角半角の「この本ではどちらでもよい」は Mac で。字が少ない行には「読み直す」の印を付けておける）。行を押すとそのページのエディタのタブでその行を選ぶ
 
-const PF = { issues: [], busy: false, choice: new Map(), obs: null };
+const PF = { issues: [], busy: false, choice: new Map(), obs: null, rows: new Map(), queue: Promise.resolve(), run: null };
 
 /** 種類と、画面での呼び名（Mac の ui/proof.js と同じ） */
 const PF_KINDS = [
@@ -31,8 +31,13 @@ restoreHooks.proof = () => {
   return pfRun();
 };
 
-async function pfRun() {
-  if (PF.busy || !BOOK) return;
+function pfRun() {
+  if (PF.busy || !BOOK) return PF.run;
+  PF.run = pfRunNow();
+  return PF.run;
+}
+
+async function pfRunNow() {
   PF.choice = new Map();
   PF.busy = true;
   $("pf-msg").textContent = "調べています…";
@@ -70,12 +75,7 @@ function pfKinds() {
 }
 
 function pfRender() {
-  pfKinds();
-  const kind = $("pf-kind").value;
-  const vis = PF.issues.filter((h) => !kind || h.kind === kind);
-  const pages = new Set(vis.map((h) => h.id)).size;
-  if (PF.issues.length) $("pf-msg").textContent = `${vis.length}か所（${pages}ページ）`;
-  else $("pf-msg").textContent = "怪しい所は見つかりませんでした";
+  const vis = pfCount();
   const list = $("pf-list");
   list.replaceChildren();
   // 切り抜きの画像は見えてから読み込む
@@ -87,14 +87,27 @@ function pfRender() {
       PF.obs.unobserve(e.target);
     }
   });
+  PF.rows = new Map();
   for (const h of vis) list.append(pfRow(h));
   srHere(list, vis);
+}
+
+/** 種類の選択と「nか所（mページ）」を今の一覧に合わせる。見えている箇所を返す */
+function pfCount() {
+  pfKinds();
+  const kind = $("pf-kind").value;
+  const vis = PF.issues.filter((h) => !kind || h.kind === kind);
+  const pages = new Set(vis.map((h) => h.id)).size;
+  if (PF.issues.length) $("pf-msg").textContent = `${vis.length}か所（${pages}ページ）`;
+  else $("pf-msg").textContent = "怪しい所は見つかりませんでした";
+  return vis;
 }
 
 /** 1か所の行：切り抜き・ページと行・理由・前後の文・候補・直す・正しい */
 function pfRow(h) {
   const row = document.createElement("div");
   row.className = "sr-row" + (h.ok ? " ok" : "");
+  PF.rows.set(h, row);
   const where = h.kind === "broken" ? `${h.index + 1}ページ` : `${h.index + 1}ページ・${h.line + 1}行目`;
   const head = document.createElement("div");
   head.className = "pf-head";
@@ -129,7 +142,7 @@ function pfRow(h) {
     return b;
   };
   if (h.join) {
-    btn("つなぐ", "primary", () => pfFix(h));
+    btn("つなぐ", "primary", (b) => pfFix(h, b));
   } else if (h.fixes.length) {
     // 候補が2つ以上なら、押して選んでから「直す」
     if (h.fixes.length > 1) {
@@ -142,14 +155,16 @@ function pfRow(h) {
       });
     }
     const to = h.fixes[0];
-    btn(h.fixes.length > 1 ? "直す" : `直す → ${to === "" ? "（消す）" : to}`, "primary", () => pfFix(h));
+    btn(h.fixes.length > 1 ? "直す" : `直す → ${to === "" ? "（消す）" : to}`, "primary", (b) => pfFix(h, b));
   }
   if (h.kind === "short" && !h.fixes.length) {
-    btn(h.flag ? "印を外す" : "読み直すの印", h.flag ? "" : "primary", () => pfFlag(h, !h.flag));
+    btn(h.flag ? "印を外す" : "読み直すの印", h.flag ? "" : "primary", (b) => pfFlag(h, !h.flag, b));
   }
-  if (!h.group_ok) btn(h.ok ? "「正しい」を外す" : "正しい", "", () => pfAccept(h, !h.ok)); // どちらでもよい語は Mac で
+  if (!h.group_ok) btn(h.ok ? "「正しい」を外す" : "正しい", "", (b) => pfAccept(h, !h.ok, b)); // どちらでもよい語は Mac で
   row.append(acts);
-  row.onclick = () => srOpen(h);
+  row.onclick = () => {
+    if (!row.classList.contains("busy")) srOpen(h);
+  };
   return row;
 }
 
@@ -187,48 +202,110 @@ function pfCrop(h) {
   return d;
 }
 
-/** 候補で直す・つなぐ（調べたあとで変わったページは直さずに知らせる）。直したら調べ直し、その次の箇所を出す */
-async function pfFix(h) {
-  if (PF.busy) return;
-  const fix = { id: h.id, line: h.line, start: h.start, end: h.end, text: h.text };
-  const item = h.join ? { ...fix, to: "", join: true } : { ...fix, to: h.fixes[PF.choice.get(h) || 0], join: false };
-  let msg = "";
-  try {
-    const r = await invoke("proof_apply", { dir: BOOK.dir, fixes: [item] });
-    if (r.stale.length) msg = "調べたあとでこのページが変わっていたので、直していません。調べ直しました";
-  } catch (e) {
-    $("pf-msg").textContent = String(e);
-    return;
+/** 押したらすぐ、その行を「…しています」にして、押した順に1つずつ書く（同じページを同時に書かないように）。
+ * 書いたら本全体は調べ直さず、その行と同じ行の箇所だけを直す（調べ直しは、エディタから戻ったときと「調べ直す」で） */
+function pfDo(h, b, label, work) {
+  const row = PF.rows.get(h);
+  if (!row || row.classList.contains("busy")) return;
+  row.classList.add("busy");
+  for (const x of row.querySelectorAll("button")) x.disabled = true;
+  if (b) b.textContent = label;
+  PF.queue = PF.queue.then(async () => {
+    if (PF.run) await PF.run;
+    try {
+      await work();
+    } catch (e) {
+      $("pf-msg").textContent = String(e);
+      pfRedraw(h);
+    }
+  });
+}
+
+/** 件数を直す。選んでいた種類が0件になったら「すべて」で出し直す */
+function pfAfter() {
+  const kind = $("pf-kind").value;
+  pfCount();
+  if ($("pf-kind").value !== kind) pfRender();
+}
+
+/** 1か所を一覧から外す */
+function pfDrop(h) {
+  PF.issues = PF.issues.filter((x) => x !== h);
+  const row = PF.rows.get(h);
+  if (row) row.remove();
+  PF.rows.delete(h);
+}
+
+/** 1か所の行を作り直す（同じ位置に） */
+function pfRedraw(h) {
+  const row = PF.rows.get(h);
+  if (!row || !row.isConnected) return;
+  row.replaceWith(pfRow(h));
+}
+
+/** 候補で直す・つなぐ（調べたあとで変わったページは直さずに知らせる） */
+function pfFix(h, b) {
+  pfDo(h, b, "直しています…", async () => {
+    const fix = { id: h.id, line: h.line, start: h.start, end: h.end, text: h.text };
+    const to = h.join ? "" : h.fixes[PF.choice.get(h) || 0];
+    const r = await invoke("proof_apply", { dir: BOOK.dir, fixes: [{ ...fix, to, join: h.join }] });
+    if (r.stale.length) {
+      SR.last = h;
+      await pfRunNow();
+      $("pf-msg").textContent = "調べたあとでこのページが変わっていたので、直していません。調べ直しました";
+      return;
+    }
+    pfDrop(h);
+    if (!h.join) pfShift(h, to);
+    pfAfter();
+  });
+}
+
+/** 直した行のほかの箇所を、新しい行に合わせる（重なる箇所は外し、後ろの箇所は字の位置をずらす） */
+function pfShift(h, to) {
+  const cs = Array.from(h.text);
+  const ns = [...cs.slice(0, h.start), ...Array.from(to), ...cs.slice(h.end)];
+  const d = ns.length - cs.length;
+  const CONTEXT = 12; // 前後の文の字数（core の proof.rs と同じ）
+  for (const x of PF.issues.filter((x) => x.id === h.id && x.line === h.line && x.text === h.text)) {
+    if (!x.join && x.start >= h.end) {
+      x.start += d;
+      x.end += d;
+    } else if (!x.join && x.end > h.start) {
+      pfDrop(x); // 直した所と重なる
+      continue;
+    }
+    x.text = ns.join("");
+    x.chars = ns.length;
+    if (!x.join) {
+      x.before = ns.slice(Math.max(0, x.start - CONTEXT), x.start).join("");
+      x.after = ns.slice(x.end, x.end + CONTEXT).join("");
+    }
+    pfRedraw(x);
   }
-  SR.last = h;
-  await pfRun();
-  if (msg) $("pf-msg").textContent = msg;
 }
 
 /** 字が少ない行に「読み直す」の印を付ける（on が false なら外す） */
-async function pfFlag(h, on) {
-  if (PF.busy) return;
-  try {
+function pfFlag(h, on, b) {
+  pfDo(h, b, on ? "付けています…" : "外しています…", async () => {
     await invoke("proof_flag", { dir: BOOK.dir, items: [{ id: h.id, line: h.line, text: h.text }], on });
-  } catch (e) {
-    $("pf-msg").textContent = String(e);
-    return;
-  }
-  SR.last = h;
-  await pfRun();
+    h.flag = on;
+    pfRedraw(h);
+  });
 }
 
 /** 「これは正しい」にする（ok が false なら外す）。ページのファイルに印を残す */
-async function pfAccept(h, ok) {
-  if (PF.busy) return;
-  try {
+function pfAccept(h, ok, b) {
+  pfDo(h, b, ok ? "印を付けています…" : "外しています…", async () => {
     await invoke("proof_accept", { dir: BOOK.dir, items: [{ id: h.id, key: h.key }], ok });
-  } catch (e) {
-    $("pf-msg").textContent = String(e);
-    return;
-  }
-  SR.last = h;
-  await pfRun();
+    // 同じページの同じ箇所（同じ key）もまとめて
+    for (const x of PF.issues.filter((x) => x.id === h.id && x.key === h.key)) {
+      x.ok = ok;
+      if (ok && !$("pf-withok").checked) pfDrop(x);
+      else pfRedraw(x);
+    }
+    pfAfter();
+  });
 }
 
 $("pf-kind").onchange = () => pfRender();

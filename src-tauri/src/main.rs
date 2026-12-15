@@ -9,6 +9,7 @@ mod pdf;
 mod relines;
 mod ruby_read;
 mod settings;
+mod update;
 
 // 中心部（段階8で core/ に切り出し。Android 版と共有）。crate::convert などの名前で使えるようにする
 use tombinder_core::{binder, conflict, convert, library, project, shelf};
@@ -47,6 +48,31 @@ fn save_settings(app: AppHandle, value: settings::Settings) -> Result<(), String
 #[tauri::command]
 async fn check_engine(app: AppHandle) -> settings::EngineStatus {
     settings::check_engine(&settings::load(&app))
+}
+
+/// NDLOCR-Lite の新しい公開版が出ているか、今の版が最新か（1日1回まで見に行く）
+#[tauri::command]
+async fn check_update(app: AppHandle) -> Option<update::Update> {
+    update::check(&app, &settings::load(&app))
+}
+
+/// この版はもう知らせない
+#[tauri::command]
+fn hide_update(app: AppHandle, version: String) -> Result<(), String> {
+    update::hide(&app, version)
+}
+
+/// NDLOCR-Lite の最新の公開版のページをブラウザで開く
+#[tauri::command]
+fn open_update_page() -> Result<(), String> {
+    let cmd = if cfg!(target_os = "macos") {
+        "open"
+    } else if cfg!(windows) {
+        "explorer"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(cmd).arg(update::RELEASE_PAGE).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// OCRエンジン（エンジンパックの zip）を入れる。zip を渡さなければファイルを選ぶ画面を出す。
@@ -608,6 +634,9 @@ fn main() {
             pdf_to_images,
             save_settings,
             check_engine,
+            check_update,
+            hide_update,
+            open_update_page,
             install_engine,
             open_folder,
             move_into_source,

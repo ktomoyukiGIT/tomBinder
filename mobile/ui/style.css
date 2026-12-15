@@ -451,4 +451,7 @@ button.barbtn { min-height: 34px; padding: 4px 10px; font-size: 14px; }
 .pf-head { display: flex; gap: 10px; align-items: flex-start; }
 .pf-info { flex: 1; min-width: 0; }
 #pf-list .sr-crop { flex: none; background-repeat: no-repeat; background-color: #fff; border: 1px solid var(--line); border-radius: 4px; }
-.pf-acts button { font-size: 14px; padding: 6px 12px; }
+.pf-acts button { font-size: 14px; padding: 6px 12px; touch-action: manipulation; }
+/* 押したのがすぐわかるように（押している間は暗く、書いている間は行を薄く） */
+.pf-acts button:active { filter: brightness(0.8); }
+#pf-list .sr-row.busy { opacity: 0.5; }

@@ -120,7 +120,23 @@ async function checkEngine() {
   el.className = st.ok ? "ok" : "ng";
   el.textContent = st.message;
   updateButtons();
+  checkUpdate(); // 通信を待たせない
 }
+
+/** NDLOCR-Lite の新しい公開版が出ていれば知らせ、今の版が最新なら「最新です」と出す（src-tauri の update.rs） */
+let engineUpdate = null;
+async function checkUpdate() {
+  engineUpdate = await invoke("check_update").catch(() => null);
+  const newer = !!engineUpdate && engineUpdate.newer;
+  $("engine-latest").hidden = !engineOk || !engineUpdate || newer;
+  $("engine-update").hidden = !newer;
+  if (newer) $("eu-text").textContent = `NDLOCR-Lite ${engineUpdate.latest} が出ています（今は ${engineUpdate.current}）`;
+}
+$("eu-open").onclick = () => invoke("open_update_page");
+$("eu-hide").onclick = async () => {
+  await invoke("hide_update", { version: engineUpdate.latest });
+  $("engine-update").hidden = true;
+};
 
 $("btn-pick").onclick = async () => {
   const p = await invoke("pick_folder", { title: "自炊画像のフォルダを選ぶ" });
@@ -350,6 +366,7 @@ async function openSettings() {
   $("set-python").value = s.python;
   $("set-src").value = s.ndlocr_src;
   $("set-library").value = s.library_dir;
+  $("set-update").checked = s.update_check;
   $("dlg-settings").showModal();
 }
 $("btn-settings").onclick = openSettings;
@@ -364,6 +381,7 @@ $("dlg-settings").addEventListener("close", async () => {
       python: $("set-python").value.trim(),
       ndlocr_src: $("set-src").value.trim(),
       library_dir: $("set-library").value.trim(),
+      update_check: $("set-update").checked,
     },
   });
   checkEngine();

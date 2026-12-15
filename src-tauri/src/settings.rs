@@ -13,6 +13,13 @@ pub struct Settings {
     pub ndlocr_src: String,
     /// 本のフォルダを作る場所
     pub library_dir: String,
+    /// NDLOCR-Lite の新しい公開版を知らせる（update.rs）
+    #[serde(default = "yes")]
+    pub update_check: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[cfg(target_os = "macos")]
@@ -74,6 +81,7 @@ impl Default for Settings {
             python: python.to_string_lossy().into(),
             ndlocr_src: src.to_string_lossy().into(),
             library_dir: default_library().to_string_lossy().into(),
+            update_check: true,
         }
     }
 }
@@ -179,7 +187,8 @@ pub fn check_engine(s: &Settings) -> EngineStatus {
         Ok(o) if o.status.success() => EngineStatus {
             ok: true,
             message: format!(
-                "NDLOCR-Lite 使用可（{}onnxruntime {}）",
+                "NDLOCR-Lite 使用可（{}{}onnxruntime {}）",
+                crate::update::installed_version(src).map(|v| v + "・").unwrap_or_default(),
                 pack_label(s),
                 String::from_utf8_lossy(&o.stdout).trim()
             ),

@@ -178,11 +178,17 @@
   <!-- 一括OCR（段階2） -->
   <main id="view-ocr" class="view" hidden>
     <section id="engine" class="card">
-      <div id="engine-status">OCRエンジンを確認中…</div>
+      <div><span id="engine-status">OCRエンジンを確認中…</span><span id="engine-latest" title="NDLOCR-Lite の最新の公開版です" hidden>最新です</span></div>
       <div class="row engine-row">
         <button id="btn-engine" class="ghost small" title="エンジンパック（zip）を選んで入れる">OCRエンジンを入れる…</button>
         <button id="btn-settings" class="ghost small" title="設定（⌘,）">設定…</button>
         <span id="engine-progress" class="note inline"></span>
+      </div>
+      <!-- NDLOCR-Lite の新しい公開版のお知らせ（1日1回まで調べる。設定で切れる） -->
+      <div id="engine-update" class="row" hidden>
+        <span id="eu-text"></span>
+        <button type="button" id="eu-open" class="ghost small" title="NDLOCR-Lite の公開ページをブラウザで開く">変わった所を見る…</button>
+        <button type="button" id="eu-hide" class="ghost small" title="次の新しい版が出るまで、知らせない">この版は知らせない</button>
       </div>
     </section>
 
@@ -227,6 +233,7 @@
           <button type="button" id="btn-pick-library" class="ghost">選ぶ…</button>
         </div>
       </label>
+      <label class="set-ck"><input id="set-update" type="checkbox" />NDLOCR-Lite の新しい版が出たら知らせる（1日1回まで GitHub を見に行く）</label>
       <div class="row end">
         <button value="cancel" class="ghost">閉じる</button>
         <button id="btn-save-settings" value="save">保存</button>

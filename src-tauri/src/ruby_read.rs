@@ -102,7 +102,7 @@ mod tests {
     #[ignore]
     fn e2e() {
         let (Ok(py), Ok(src), Ok(book)) = (std::env::var("TB_PY"), std::env::var("TB_SRC"), std::env::var("TB_BOOK")) else { return };
-        let s = Settings { python: py, ndlocr_src: src, library_dir: String::new() };
+        let s = Settings { python: py, ndlocr_src: src, library_dir: String::new(), update_check: false };
         let r = read_book(&s, Path::new(&book), &[], true, |_, _| {}).unwrap();
         println!("{}", r.message);
         let b = Book::open(Path::new(&book)).unwrap();

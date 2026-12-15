@@ -34,7 +34,7 @@
 ## 確かめ方
 ```
 cd core && cargo test              # 61件
-cd src-tauri && cargo test         # 7件
+cd src-tauri && cargo test         # 9件
 cd mobile/src-tauri && cargo test  # 3件
 node scripts/check_ui.mjs          # 画面の JS・CSS：文法・読み込み・名前の重なり・写し
 cd src-tauri && cargo tauri dev    # Mac 版を動かす

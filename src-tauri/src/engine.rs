@@ -173,6 +173,7 @@ fn install_in(zip: &Path, work: &Path, progress: &impl Fn(&str)) -> Result<Insta
         python: py.to_string_lossy().into(),
         ndlocr_src: src.to_string_lossy().into(),
         library_dir: String::new(),
+        update_check: false,
     };
     let st = settings::check_engine(&probe);
     if !st.ok {
