@@ -11,6 +11,7 @@ const PF = {
   busy: false,
   obs: null, // 切り抜きの画像は見えてから読み込む
   focus: null, // 対照編集から戻ったときに出す箇所
+  img: null, // 「画像で調べる」の途中（{ dir, done, total }）
   reread: new Map(), // 字が少ない行を読み直した候補（「ページ|行|今の読み」→ { fixes, good }）。調べ直しても残す
 };
 
@@ -26,7 +27,11 @@ const PF_KINDS = [
   ["bracket", "括弧の対"],
   ["width", "全角半角"],
   ["similar", "似た字"],
+  ["ruby", "ルビの小さいかな"],
+  ["number", "章番号の並び"],
   ["short", "字が少ない"],
+  ["pb", "パ行・バ行"],
+  ["order", "ページの順"],
 ];
 
 function pfMsg(text, cls = "") {
@@ -72,6 +77,7 @@ async function pfRun() {
       if (r.good) PF.checked.add(k);
     });
     pfRender();
+    pfImgButton();
   } catch (e) {
     PF.issues = [];
     pfRender();
@@ -153,7 +159,7 @@ function pfRow(h, k) {
   row.append(ck, pfCrop(h));
   const info = document.createElement("div");
   info.className = "sr-info";
-  const where = h.kind === "broken" ? `${h.index + 1}ページ` : `${h.index + 1}ページ・${h.line + 1}行目`;
+  const where = h.kind === "broken" || h.kind === "order" ? `${h.index + 1}ページ` : `${h.index + 1}ページ・${h.line + 1}行目`;
   info.innerHTML =
     `<div class="sr-where">${where}` +
     (h.status === "確認済み" ? ' <span class="sr-done">✓ 確認済み</span>' : "") +
@@ -196,7 +202,7 @@ function pfRow(h, k) {
   } else {
     const n = document.createElement("span");
     n.className = "pf-reason";
-    n.textContent = h.kind === "short" ? "読み直しても候補がありませんでした。対照編集で直してください" : "対照編集で直してください";
+    n.textContent = h.kind === "order" ? "画像のファイルの並びを確かめてください" : h.kind === "short" ? "読み直しても候補がありませんでした。対照編集で直してください" : "対照編集で直してください";
     acts.append(n);
   }
   if (h.kind === "short" && h.good === 0 && h.fixes.length) {
@@ -269,7 +275,7 @@ async function pfFix(ks) {
     .filter((k) => pfFixable(PF.issues[k]))
     .map((k) => {
       const h = PF.issues[k];
-      const fix = { id: h.id, line: h.line, start: h.start, end: h.end, text: h.text };
+      const fix = { id: h.id, line: h.line, start: h.start, end: h.end, text: h.text, split: h.split };
       return h.join ? { ...fix, to: "", join: true } : { ...fix, to: h.fixes[PF.choice.get(k) || 0] };
     });
   if (!items.length) return;
@@ -324,6 +330,63 @@ async function pfReread(ks) {
 listen("proof-reread-progress", (ev) => {
   const { done, total } = ev.payload || {};
   if (PF.busy && total) pfMsg(`読み直しています…（${done}／${total}ページ）`);
+});
+
+// ───────── 画像で調べる（ページの順・パ行とバ行） ─────────
+
+/** ボタンの表示：まだ調べていないページの数・途中なら進み具合（押すとやめる） */
+async function pfImgButton() {
+  const b = currentBook();
+  const btn = $("pf-img");
+  if (!b) return;
+  if (PF.img) {
+    const here = PF.img.dir === b.dir;
+    btn.disabled = !here;
+    btn.textContent = here ? `やめる（${PF.img.done}／${PF.img.total}ページ）` : "ほかの本を調べています";
+    return;
+  }
+  const n = await invoke("proof_image_todo", { dir: b.dir }).catch(() => 0);
+  if (PF.img || currentBook()?.dir !== b.dir) return;
+  btn.disabled = !n;
+  btn.textContent = n ? `画像で調べる（${n}ページ）` : "画像で調べ済み";
+}
+
+/** まだ調べていないページの画像を調べる。時間がかかるので、その間も校正や編集を続けられる */
+async function pfImgCheck() {
+  const b = currentBook();
+  if (!b) return;
+  if (PF.img) {
+    $("pf-img").disabled = true;
+    await invoke("proof_image_stop");
+    return;
+  }
+  PF.img = { dir: b.dir, done: 0, total: 0 };
+  $("pf-img").textContent = "画像で調べています…";
+  let msg,
+    cls = "";
+  try {
+    if (currentView === "edit" && !(await flushSave())) throw "今のページを保存できなかったので、調べられません";
+    const r = await invoke("proof_image_check", { dir: b.dir });
+    msg =
+      `${r.pages}ページを画像で調べました。` +
+      (r.errors ? `${r.errors}ページは画像を読めませんでした。` : "") +
+      (r.left > r.errors ? `あと${r.left}ページ残っています。` : "");
+  } catch (e) {
+    msg = String(e);
+    cls = "err";
+  }
+  PF.img = null;
+  if (currentBook()?.dir !== b.dir || !$("dlg-proof").open) return;
+  if (!PF.busy) await pfRun();
+  else pfImgButton();
+  const n = PF.issues.filter((h) => h.kind === "pb" || h.kind === "order").length;
+  pfMsg(cls ? msg : `${msg}「パ行・バ行」「ページの順」は${n}か所です`, cls);
+}
+
+listen("proof-image-progress", (ev) => {
+  if (!PF.img || ev.payload?.dir !== PF.img.dir) return;
+  Object.assign(PF.img, ev.payload);
+  if (!$("pf-img").disabled) pfImgButton();
 });
 
 /** 「これは正しい」にする（ok が false なら外す） */
@@ -398,6 +461,7 @@ $("pf-reread-sel").onclick = () => pfReread([...PF.checked].filter((k) => !PF.of
 $("pf-fix-sel").onclick = () => pfFix([...PF.checked].filter((k) => !PF.off.has(PF.issues[k].kind)));
 $("pf-ok-sel").onclick = () => pfAccept([...PF.checked].filter((k) => !PF.off.has(PF.issues[k].kind)), true);
 $("pf-run").onclick = () => pfRun();
+$("pf-img").onclick = () => pfImgCheck();
 $("pf-todo").onchange = () => pfRun();
 $("pf-withok").onchange = () => pfRun();
 $("pf-close").onclick = () => $("dlg-proof").close();

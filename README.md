@@ -2,7 +2,7 @@
 
 <p align="center"><img src="src-tauri/icons/src/icon.svg" width="200" alt="tomBinder のアイコン（リングのバインダーと赤ペンのチェック）"></p>
 
-**バージョン 0.10.0（公開ベータ）**：作者は Intel Mac（macOS Sequoia）と Android の実機で使っています。Apple Silicon の Mac ではまだ確かめていません。配布用のアプリ・エンジンパックは、まだ用意していません（ソースから作ります。[マニュアル](docs/manual/README.md)の「入れる」）。
+**バージョン 0.12.0（公開ベータ）**：作者は Intel Mac（macOS Sequoia）と Android の実機で使っています。Apple Silicon の Mac ではまだ確かめていません。配布用のアプリ・エンジンパックは、まだ用意していません（ソースから作ります。[マニュアル](docs/manual/README.md)の「入れる」）。
 
 **マニュアル**：[https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.html](https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.html)（ウェブで読む。[PDF](https://ktomoyukigit.github.io/tomBinder/manual/tomBinder-manual.pdf)）
 
@@ -19,6 +19,7 @@ tomBinder は電子書籍を作るアプリではなく、電子書籍の**元�
 - 行の枠を手で直す（足す・分ける・まとめる・消す）、行の読み直し、ページの OCR のし直し
 - 注記の入力（ルビ・傍点・傍線・縦中横・字下げ・地付き・割注・範囲の注記など）と、縦書きのプレビュー・通し読み
 - 本全体の検索と置換、本ごとの置き換えの規則
+- 校正：読み違いらしい所を一覧にして、その場で確かめて直す。「画像で調べる」（Mac 版）で、パ行・バ行の読み違いとページの順も調べられる
 - 青空文庫形式のテキスト（UTF-8）で書き出し
 - Android 版：画像／エディタ／縦書きのタブで確認・修正（OCR は Mac で）。本のフォルダを同期（Syncthing など）してやり取りし、両方で直したページは選んで残せる
 

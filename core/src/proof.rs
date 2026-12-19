@@ -3,7 +3,8 @@
 //! 見るもの（第1段階）：
 //! - rule：取り込みの規則（convert.rs の fix_width・fix_alpha・fix_marks）を当てると変わる所。
 //!   未確認のページは開いたときにもう直っているので、ふつうは確認済みのページ（規則ができる前に確かめたもの）で出る
-//! - dash：ダーシ「―」の字数が奇数（3字以上。1字は取り込みの規則で「――」になる）
+//! - dash：ダーシ「―」の字数が奇数（3字以上。1字は取り込みの規則で「――」になる）と、
+//!   行をまたいで割れた二倍ダーシ（「――」⏎「――」。印刷は1字ずつ。convert::split_dashes）
 //! - punct：句読点の重なり（。。、、、。。、）
 //! - space：日本語の間に残った空白
 //! - bar：「｜」のあとにルビ（《》）がない
@@ -16,7 +17,12 @@
 //! - width：全角半角の不ぞろい。日本語の行の英数字の語で、本の中に全角と半角の両方があるもの（少ないほうを出す）と、
 //!   1つの語の中で混ざっているもの（ＯＦF、１２3）。同じ語は group でまとめる。「この本ではどちらでもよい」は project.json の proof_ok
 //!
-//! 注記（［＃…］）とルビ（《…》）の中は見ない。柱・ノンブルの行は見ない。
+//! - ruby：ルビの小さいかなの読み違い（しゆよう・シヤフト）。音の並びから、小さいかなに直した形を候補に出す
+//! - number：番号だけの章の見出しが、前後の番号の並びに合わない（1・22・3）
+//! - order：ノンブルの並びが合わないページ（順番違い・抜け）。知らせるだけ
+//! - pb：パ行・バ行の読み違い（ロポット）。order と pb は、Mac で画像を調べた結果（imgcheck.rs）から出す
+//!
+//! 注記（［＃…］）とルビ（《…》）の中は見ない（ruby だけはルビの中を見る）。柱・ノンブルの行は見ない。
 //! 「これは正しい」とした箇所は、ページの proof_ok に印（Issue の key）を残して、次から出さない。
 
 use crate::convert::{fix_line, is_skipped_role, Page};
@@ -43,7 +49,7 @@ pub struct Options {
 /// 怪しい所
 #[derive(Debug, Clone, Serialize)]
 pub struct Issue {
-    /// 種類：rule ／ dash ／ punct ／ space ／ bar ／ range ／ broken
+    /// 種類（先頭の「見るもの」の名前）
     pub kind: String,
     /// なぜ怪しいか（画面に出す）
     pub reason: String,
@@ -64,6 +70,8 @@ pub struct Issue {
     pub fixes: Vec<String>,
     /// 直し方が「この行を次の行につなぐ」（段落の切れ目の間違い。fixes は空）
     pub join: bool,
+    /// 行をまたいで割れた二倍ダーシ。直すと、次の行の頭の「――」も一緒に「―」にする
+    pub split: bool,
     /// 同じ語のまとまり（全角半角の不ぞろいの「width|SF」など。ほかの種類は空）。まとめて選ぶ・この本ではどちらでもよい、に使う
     pub group: String,
     /// group を「この本ではどちらでもよい」にした（project.json の proof_ok。with_ok のときだけ出る）
@@ -98,7 +106,7 @@ fn found(kind: &'static str, reason: &str, start: usize, end: usize, fixes: Vec<
 }
 
 /// 注記（［＃…］）とルビ（《…》）の中の字（括弧も含む）に true
-fn masked(cs: &[char]) -> Vec<bool> {
+pub(crate) fn masked(cs: &[char]) -> Vec<bool> {
     let mut m = vec![false; cs.len()];
     let mut i = 0;
     while i < cs.len() {
@@ -272,6 +280,7 @@ fn check_line(text: &str) -> Vec<Found> {
     }
 
     similar(&cs, &mk, &mut out);
+    ruby_small(&cs, &mut out);
 
     let mut i = 0;
     while i < n {
@@ -331,6 +340,151 @@ fn check_line(text: &str) -> Vec<Found> {
                 i += 1;
             }
             _ => i += 1,
+        }
+    }
+    out
+}
+
+// ───────── ルビの小さいかな ─────────
+// OCR は、ルビの小さいかな（ゃゅょっァィゥェォ）を並の大きさに読みやすい。日本語の読みでほぼ出てこない
+// 並び（い段のあとの「や」「ゆ」「よ」など）を小さいかなに直した形を候補にする。
+// 正しいもの（自由《じゆう》など）もあるので、自動では直さない
+
+/// 小さいかなに直した読み（変わらなければ None）
+fn small_kana(s: &str) -> Option<String> {
+    let cs: Vec<char> = s.chars().collect();
+    let mut out = cs.clone();
+    for i in 1..cs.len() {
+        let (p, c, x) = (cs[i - 1], cs[i], cs.get(i + 1).copied());
+        let small = match c {
+            'や' | 'ゆ' | 'よ' if "きぎしじちぢにひびぴみり".contains(p) => c as u32 - 1,
+            'ヤ' | 'ユ' | 'ヨ' if "キギシジチヂニヒビピミリ".contains(p) => c as u32 - 1,
+            'ユ' if "テデ".contains(p) => c as u32 - 1,
+            // 促音：あとがカ・サ・タ・ハ・パ行の字のとき（「ツツ」は前の1字だけ）
+            'ツ' if out[i - 1] != 'ッ' && is_kata(p) && x.map_or(false, |x| "カキクケコサシスセソタチツテトハヒフヘホパピプペポグドバビブベボ".contains(x)) => {
+                c as u32 - 1
+            }
+            // デイズ・デイリー・テイクなど、「イ」が並の大きさの語は除く
+            'イ' if "テデ".contains(p) && x.map_or(false, |x| !"ズリクル・".contains(x)) => c as u32 - 1,
+            'ア' | 'イ' | 'エ' | 'オ' if "フヴ".contains(p) => c as u32 - 1,
+            'エ' if "シジチ".contains(p) => c as u32 - 1,
+            _ => continue,
+        };
+        out[i] = char::from_u32(small).unwrap_or(c);
+    }
+    (out != cs).then(|| out.into_iter().collect())
+}
+
+/// 1行の中のルビの読みを見る
+fn ruby_small(cs: &[char], out: &mut Vec<Found>) {
+    let mut i = 0;
+    while let Some(a) = (i..cs.len()).find(|&k| cs[k] == '《').map(|k| k + 1) {
+        let Some(b) = (a..cs.len()).find(|&k| cs[k] == '》') else { break };
+        i = b + 1;
+        let t: String = cs[a..b].iter().collect();
+        let Some(to) = small_kana(&t) else { continue };
+        // 送りがなに続く「潔《いさぎよ》く」「速《すみや》か」：変わるのが最後の1字だけなら正しいとみる
+        let head = |s: &str| { let n = s.chars().count(); s.chars().take(n - 1).collect::<String>() };
+        if head(&t) == head(&to) && cs.get(b + 1).map_or(false, |&c| matches!(c, '\u{3041}'..='\u{3096}')) {
+            continue;
+        }
+        out.push(found("ruby", "ルビの小さいかなが、並の大きさに読まれている？", a, b, vec![to]));
+    }
+}
+
+// ───────── 章番号の並び ─────────
+
+/// 番号だけの見出し
+struct Num {
+    page: usize,
+    line: usize,
+    start: usize,
+    end: usize,
+    /// 読めた番号（「〇〇」「イ十」「07」などは None）
+    val: Option<i64>,
+}
+
+/// 行が番号だけなら、その位置と値。注記は除いて見る。「1.」「1/」も番号
+fn number_of(text: &str) -> Option<(usize, usize, Option<i64>)> {
+    let cs: Vec<char> = text.chars().collect();
+    let mk = masked(&cs);
+    let ks: Vec<usize> = (0..cs.len()).filter(|&k| !mk[k] && !cs[k].is_whitespace()).collect();
+    let n = ks.iter().rposition(|&k| !"./．／".contains(cs[k]))? + 1;
+    let ks = &ks[..n];
+    let (a, b) = (ks[0], ks[n - 1] + 1);
+    if n > 3 || b - a != n {
+        return None;
+    }
+    let t: String = cs[a..b].iter().map(|&c| half(c)).collect();
+    if !t.chars().all(|c| c.is_ascii_digit() || "〇○OoIl|イ十".contains(c)) {
+        return None;
+    }
+    Some((a, b, (!t.starts_with('0')).then(|| t.parse().ok()).flatten()))
+}
+
+/// 番号だけの章の見出しのうち、前後の番号の並びに合わないもの。(ページの番号, 行, 見つけたもの)
+/// 一番長く続く並び（1つ飛ぶごとに1ずつ増える。見出しと読まれなかった章の分は3つまで飛んでよい）を正しいとみて、
+/// その間にはさまれた見出しに、入るはずの番号を候補に出す。番号が振り直される本の、間の番号が空いていない所は見ない
+fn number_issues(pages: &[Option<Page>]) -> Vec<(usize, usize, Found)> {
+    let mut v: Vec<Num> = Vec::new();
+    for (page, p) in pages.iter().enumerate() {
+        for (line, l) in p.iter().flat_map(|p| p.lines.iter().enumerate()) {
+            if l.role == "見出し" {
+                if let Some((start, end, val)) = number_of(&l.text) {
+                    v.push(Num { page, line, start, end, val });
+                }
+            }
+        }
+    }
+    // best[i]：i で終わる並びの (長さ, 飛びの少なさ, 前)
+    let mut best: Vec<(i64, i64, Option<usize>)> = Vec::new();
+    for (i, n) in v.iter().enumerate() {
+        let Some(x) = n.val.filter(|&x| x >= 1) else {
+            best.push((0, 0, None));
+            continue;
+        };
+        let mut b = if x <= i as i64 + 4 { (1, -(x - 1), None) } else { (0, 0, None) };
+        for j in 0..i {
+            let (Some(y), d) = (v[j].val, (i - j) as i64) else { continue };
+            if best[j].0 > 0 && x > y && x - y <= d + 3 {
+                let c = (best[j].0 + 1, best[j].1 - (x - y - d).abs(), Some(j));
+                if (c.0, c.1) > (b.0, b.1) {
+                    b = c;
+                }
+            }
+        }
+        best.push(b);
+    }
+    let Some(last) = (0..v.len()).max_by_key(|&i| (best[i].0, best[i].1)) else { return vec![] };
+    // 並びが短い・半分に満たないときは、章の番号とはみない
+    if best[last].0 < 4 || best[last].0 * 2 < v.len() as i64 {
+        return vec![];
+    }
+    let mut chain = vec![last];
+    while let Some(j) = best[chain[chain.len() - 1]].2 {
+        chain.push(j);
+    }
+    chain.reverse();
+    let mut out = Vec::new();
+    for w in chain.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let (va, vb) = (v[a].val.unwrap(), v[b].val.unwrap());
+        for k in a + 1..b {
+            // 入りうる番号：前後にはさまれた見出しの数だけ詰めたもの
+            let (lo, hi) = (va + (k - a) as i64, vb - (b - k) as i64);
+            if lo > hi {
+                continue; // 空きがない（章の番号でない見出し・振り直された番号）
+            }
+            let n = &v[k];
+            let text: Vec<char> = pages[n.page].as_ref().unwrap().lines[n.line].text.chars().collect();
+            let now: String = text[n.start..n.end].iter().collect();
+            let same = |x: i64| x.to_string().chars().filter(|&c| now.chars().any(|d| half(d) == c)).count();
+            let mut c: Vec<i64> = (lo..=hi).collect();
+            c.sort_by_key(|&x| std::cmp::Reverse(same(x))); // 今の字を含むものを先に（並びはそのまま）
+            c.truncate(3);
+            let zen = text[n.start..n.end].iter().any(|c| matches!(c, '０'..='９'));
+            let fixes = c.iter().map(|x| x.to_string().chars().map(|c| if zen { full(c) } else { c }).collect()).collect();
+            out.push((n.page, n.line, found("number", &format!("章の番号の並びに合わない（前は{va}、次は{vb}）"), n.start, n.end, fixes)));
         }
     }
     out
@@ -449,6 +603,39 @@ struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    /// ノンブルの並びが合わないページ（行のないページもあるので、行は見ない）
+    fn order_issue(&self, j: &crate::imgcheck::Jump, bbox: [i32; 4]) -> Issue {
+        let (prev, now) = (j.prev.to_string(), j.now.to_string());
+        let key = format!("order|{prev}|{now}");
+        Issue {
+            kind: "order".into(),
+            reason: j.reason.clone(),
+            index: self.index,
+            id: self.id.into(),
+            line: 0,
+            // 切り抜きは枠の全体
+            start: 0,
+            end: 1,
+            text: String::new(),
+            before: format!("{prev} → "),
+            matched: now,
+            after: String::new(),
+            fixes: vec![],
+            join: false,
+            split: false,
+            group: String::new(),
+            group_ok: false,
+            ok: self.page.proof_ok.contains(&key),
+            key,
+            status: self.page.status.clone(),
+            image: self.book.images_dir().join(&self.page.image).to_string_lossy().into(),
+            size: self.page.size,
+            bbox,
+            chars: 1,
+            flag: false,
+        }
+    }
+
     fn issue(&self, line: usize, f: Found) -> Issue {
         let l = &self.page.lines[line];
         let cs: Vec<char> = l.text.chars().collect();
@@ -476,6 +663,7 @@ impl Ctx<'_> {
             after: span(e, (e + CONTEXT).min(cs.len())),
             fixes: f.fixes,
             join: false,
+            split: false,
             group: String::new(),
             group_ok: false,
             ok: self.page.proof_ok.contains(&key),
@@ -929,12 +1117,29 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
                 }
             }
         }
+        let splits = crate::convert::split_dashes(page);
+        if !skip {
+            for d in splits.iter().filter(|d| (d.tail, d.head) != (1, 1)) {
+                let len = page.lines[d.line].text.chars().count();
+                let reason = "行をまたいで割れた二倍ダーシ（つなぐと4字になる。前の行の終わりと次の行の頭を1字ずつに）";
+                let mut is = ctx.issue(d.line, found("dash", reason, len - d.tail, len, vec!["―".into()]));
+                is.after = format!("⏎{}", page.lines[d.next].text.chars().take(CONTEXT).collect::<String>());
+                is.split = true;
+                out.push(is);
+            }
+        }
         for (k, l) in page.lines.iter().enumerate() {
             if is_skipped_role(&l.role) {
                 continue;
             }
             if !skip {
-                out.extend(check_line(&l.text).into_iter().map(|f| ctx.issue(k, f)));
+                // 割れた二倍ダーシの「―」は1字で正しいので、取り込みの規則（1字なら「――」）では出さない
+                let len = l.text.chars().count();
+                let half_dash = |f: &Found| {
+                    f.kind == "rule"
+                        && splits.iter().any(|d| (d.line == k && f.start + 1 == len && d.tail == 1) || (d.next == k && f.end == 1 && d.head == 1))
+                };
+                out.extend(check_line(&l.text).into_iter().filter(|f| !half_dash(f)).map(|f| ctx.issue(k, f)));
                 // 崩れたページ（広告など）の中は、崩れたページとして1つだけ出す
                 if let Some((exp, n)) = short_line(page, k).filter(|_| broken.is_none()) {
                     let reason = format!("字が少ない：枠の長さでは約{exp}字、読みは{n}字（OCRの読み落とし？　読み直すと戻ることが多い）");
@@ -965,6 +1170,27 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
     }
     for o in opens {
         range_issues.push((o.index, o.line, found("range", "終わり（［＃ここで…終わり］）がない", o.start, o.end, vec![])));
+    }
+    range_issues.extend(number_issues(&pages));
+    // 画像で調べた結果：ページの順と、パ行・バ行
+    let checks = crate::imgcheck::load(&book);
+    let nombres: Vec<(usize, &crate::imgcheck::Nombre)> =
+        book.project.pages.iter().enumerate().filter_map(|(i, e)| Some((i, checks.get(&e.id)?.nombre.as_ref()?))).collect();
+    let texts: Vec<(usize, String)> = nombres.iter().map(|(i, n)| (*i, n.text.clone())).collect();
+    for j in crate::imgcheck::order_jumps(&texts) {
+        let (Some(page), Some((_, n))) = (&pages[j.index], nombres.iter().find(|(i, _)| *i == j.index)) else { continue };
+        if opt.todo_only && page.status == "確認済み" {
+            continue;
+        }
+        let ctx = Ctx { book: &book, index: j.index, id: &book.project.pages[j.index].id, page };
+        out.push(ctx.order_issue(&j, n.bbox));
+    }
+    for (index, e) in book.project.pages.iter().enumerate() {
+        let (Some(page), Some(c)) = (&pages[index], checks.get(&e.id)) else { continue };
+        for (line, at, to) in c.pb.iter().filter_map(|h| crate::imgcheck::find_pb(page, h)) {
+            let reason = format!("画像を短く切って読み直すと「{to}」（パ行・バ行の読み違い？）");
+            range_issues.push((index, line, found("pb", &reason, at, at + 1, vec![to.to_string()])));
+        }
     }
     let mut joins = Vec::new();
     for (index, line, f, join) in bracket_issues(&crate::binder::build_book(&book).paras, &pages) {
@@ -1034,6 +1260,9 @@ pub struct Fix {
     /// 置き換えずに、この行を次の行につなぐ（Issue の join）
     #[serde(default)]
     pub join: bool,
+    /// 行をまたいで割れた二倍ダーシを、次の行の頭と一緒に直す（Issue の split）
+    #[serde(default)]
+    pub split: bool,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -1078,6 +1307,14 @@ pub fn apply(dir: &Path, fixes: Vec<Fix>, by: &str) -> Result<FixOut, String> {
                     page.lines[f.line].joins = Some(true);
                 }
                 n += 1;
+                continue;
+            }
+            if f.split {
+                if let Some(d) = crate::convert::split_dashes(&page).into_iter().find(|d| d.line == f.line) {
+                    crate::convert::fix_split_dash(&mut page, d);
+                    limit = Some((f.line, f.start));
+                    n += 1;
+                }
                 continue;
             }
             let l = &mut page.lines[f.line];
@@ -1299,7 +1536,7 @@ mod tests {
         assert_eq!(todo.iter().map(|i| i.kind.as_str()).collect::<Vec<_>>(), vec!["punct", "broken"]);
 
         // 候補で直す
-        let fix = |i: &Issue, to: &str| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: to.into(), join: false };
+        let fix = |i: &Issue, to: &str| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: to.into(), join: false, split: false };
         let out = apply(&dir, vec![fix(&all[0], "。"), fix(&all[1], "――")], "Mac").unwrap();
         assert_eq!((out.fixed, out.pages.len()), (2, 2));
         let book = Book::open(&dir).unwrap();
@@ -1377,7 +1614,7 @@ mod tests {
         assert_eq!(join.after, "切れている」と彼。");
 
         // つなぐ：ページの最後の行なので、次のページに続く
-        let fix = Fix { id: join.id.clone(), line: join.line, start: join.start, end: join.end, text: join.text.clone(), to: String::new(), join: true };
+        let fix = Fix { id: join.id.clone(), line: join.line, start: join.start, end: join.end, text: join.text.clone(), to: String::new(), join: true, split: false };
         assert_eq!(apply(&dir, vec![fix], "Mac").unwrap().fixed, 1);
         let book = Book::open(&dir).unwrap();
         let p1 = read_page_full(&book, "0001").unwrap();
@@ -1483,7 +1720,7 @@ mod tests {
         let all: Vec<Issue> = all.into_iter().filter(|i| i.kind == "bracket").collect();
         let got: Vec<(usize, &str, &str)> = all.iter().map(|i| (i.line, i.matched.as_str(), i.fixes[0].as_str())).collect();
         assert_eq!(got, vec![(0, "　〝", "〟"), (1, "〟チャーチル〝", "〝チャーチル〟")]);
-        let fixes = all.iter().map(|i| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: i.fixes[0].clone(), join: false }).collect();
+        let fixes = all.iter().map(|i| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: i.fixes[0].clone(), join: false, split: false }).collect();
         assert_eq!(apply(&dir, fixes, "Mac").unwrap().fixed, 2);
         let p = read_page_full(&Book::open(&dir).unwrap(), "0001").unwrap();
         assert_eq!(p.lines[0].text, "〝誰でしょうか？〟聞");
@@ -1573,5 +1810,131 @@ mod tests {
         assert!(kinds("カップ一つ").is_empty());
         assert!(kinds("今では核融合エ").is_empty());
         assert!(kinds("ルビの中は見ない：漢字《かんじロ》").is_empty());
+    }
+
+    /// 一時フォルダに、行を並べたページ（確認済み）だけの本を作る。行は (ocr, text, role, joins)
+    fn book_of(name: &str, pages: &[(&str, &[(&str, &str, &str, bool)])]) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("tombinder-proof-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("pages")).unwrap();
+        let ids: Vec<String> = (1..=pages.len()).map(|i| format!(r#"{{"id":"{i:04}","image":"a.jpg","original":"a.jpg"}}"#)).collect();
+        let project = format!(r#"{{"format":1,"title":"試し","author":"","source_dir":"/x","created":"","pages":[{}],"ocr":{{"engine":"","finished":null}}}}"#, ids.join(","));
+        std::fs::write(dir.join("project.json"), project).unwrap();
+        for (p, (status, lines)) in pages.iter().enumerate() {
+            let ls: Vec<String> = lines
+                .iter()
+                .enumerate()
+                .map(|(i, (o, t, r, j))| {
+                    format!(r#"{{"box":[{},100,20,800],"ocr":"{o}","text":"{t}","conf":0.9,"role":"{r}","indent":false,"ruby":false,"joins":{j}}}"#, 900 - i * 30)
+                })
+                .collect();
+            let page = format!(r#"{{"image":"x","size":[600,1000],"status":"{status}","continues":false,"marks":[],"blank_read":true,"lines":[{}]}}"#, ls.join(","));
+            std::fs::write(dir.join(format!("pages/{:04}.json", p + 1)), page).unwrap();
+        }
+        dir
+    }
+
+    /// 行をまたいで割れた二倍ダーシ：未確認は開くと直る、確認済みは候補に出て、2行を一度に直す
+    #[test]
+    fn split_dash_book() {
+        let lines: &[(&str, &str, &str, bool)] = &[
+            ("話をして-", "話をして――", "本文", true),
+            ("-そう。。", "――そう。。", "本文", false),
+            // 段落の切れ目をはさむものは、それぞれ二倍ダーシ
+            ("だった-", "だった――", "本文", false),
+            ("-そうか", "――そうか", "本文", false),
+        ];
+        let dir = book_of("split", &[("確認済み", lines), ("未確認", lines)]);
+        let texts = |id: &str| -> Vec<String> { read_page_full(&Book::open(&dir).unwrap(), id).unwrap().lines.into_iter().map(|l| l.text).collect() };
+        assert_eq!(texts("0001")[..2], ["話をして――", "――そう。。"]);
+        assert_eq!(texts("0002"), ["話をして―", "―そう。。", "だった――", "――そうか"]);
+        let ds = || -> Vec<Issue> { check(&dir, &Options::default()).unwrap().into_iter().filter(|i| i.kind == "dash" || i.kind == "rule").collect() };
+        let d = ds();
+        assert_eq!(d.len(), 1);
+        assert!(d[0].split && d[0].index == 0 && d[0].matched == "――" && d[0].after == "⏎――そう。。");
+        // 次の行のほかの箇所と一緒に直せる
+        let all = check(&dir, &Options::default()).unwrap();
+        let fixes: Vec<Fix> = all
+            .iter()
+            .filter(|i| i.index == 0)
+            .map(|i| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: i.fixes[0].clone(), join: false, split: i.split })
+            .collect();
+        assert_eq!(apply(&dir, fixes, "Mac").unwrap().fixed, 2);
+        assert_eq!(texts("0001"), ["話をして―", "―そう。", "だった――", "――そうか"]);
+        // 直したあとの1字の「―」は、取り込みの規則でも出ない
+        assert!(ds().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn ruby_small_kana() {
+        let ks = |t: &str| -> Vec<String> { kinds(t).into_iter().filter(|k| k.0 == "ruby").map(|k| format!("{}→{}", k.1, k.2[0])).collect() };
+        assert_eq!(ks("腫瘍《しゆよう》と受動《パツシヨン》"), vec!["しゆよう→しゅよう", "パツシヨン→パッション"]);
+        assert_eq!(ks("電撃戦《ブリツツクリーク》"), vec!["ブリツツクリーク→ブリッツクリーク"]);
+        assert_eq!(ks("華奢《きやしや》な"), vec!["きやしや→きゃしゃ"]);
+        assert_eq!(ks("空軍《ルフトヴアツフエ》"), vec!["ルフトヴアツフエ→ルフトヴァッフェ"]);
+        // 送りがなに続くもの・もう小さいもの・並の大きさの語・ルビの外
+        for t in ["潔《いさぎよ》く", "速《すみや》か", "腫瘍《しゅよう》", "管《ワット》", "百日《ハンドレッド・デイズ》", "しようと"] {
+            assert!(ks(t).is_empty(), "{t}");
+        }
+    }
+
+    #[test]
+    fn chapter_numbers() {
+        assert_eq!(number_of("［＃縦中横］10［＃縦中横終わり］").map(|n| n.2), Some(Some(10)));
+        assert_eq!(number_of("7.").map(|n| (n.0, n.1, n.2)), Some((0, 1, Some(7))));
+        assert_eq!(number_of("イ十").map(|n| n.2), Some(None));
+        assert!(number_of("第1章").is_none() && number_of("プロローグ").is_none() && number_of("..").is_none());
+        let run = |name: &str, nums: &[&str]| -> Vec<(String, Vec<String>)> {
+            let rows: Vec<[(&str, &str, &str, bool); 1]> = nums.iter().map(|&n| [(n, n, "見出し", false)]).collect();
+            let pages: Vec<(&str, &[(&str, &str, &str, bool)])> = rows.iter().map(|r| ("未確認", &r[..])).collect();
+            let dir = book_of(name, &pages);
+            let v = check(&dir, &Options::default()).unwrap().into_iter().filter(|i| i.kind == "number").map(|i| (i.matched, i.fixes)).collect();
+            let _ = std::fs::remove_dir_all(&dir);
+            v
+        };
+        let s = |m: &str, f: &[&str]| (m.to_string(), f.iter().map(|x| x.to_string()).collect::<Vec<_>>());
+        // 前付けの「60」は見ない。22→2、イ十→4
+        assert_eq!(run("n1", &["60", "1", "22", "3", "イ十", "5", "6"]), vec![s("22", &["2"]), s("イ十", &["4"])]);
+        // 見出しと読まれなかった章があると、候補が2つ以上になる（今の字を含むものを先に）
+        assert_eq!(run("n2", &["1", "2", "3", "15", "7", "8", "9"]), vec![s("15", &["5", "4", "6"])]);
+        // 正しい並び・途中で振り直す本・短いもの
+        assert!(run("n3", &["1", "2", "3", "4", "5"]).is_empty());
+        assert!(run("n4", &["1", "2", "3", "4", "5", "1", "2", "3", "4"]).is_empty());
+        assert!(run("n5", &["1", "22", "3"]).is_empty());
+    }
+
+    /// 画像で調べた結果（imgcheck.rs）から出す：ページの順・パ行とバ行
+    #[test]
+    fn image_checks() {
+        use crate::imgcheck::{pb_hit, store, todo, Nombre, PageCheck};
+        let l = [("あのロポットと", "あのロポットと", "本文", false)];
+        let pages: Vec<(&str, &[(&str, &str, &str, bool)])> = (0..6).map(|i| ("確認済み", if i == 4 { &[][..] } else { &l[..] })).collect();
+        let dir = book_of("img", &pages);
+        let book = Book::open(&dir).unwrap();
+        let file = std::fs::read_to_string(dir.join("pages/0001.json")).unwrap();
+        assert_eq!(todo(&book).len(), 6);
+        // 5ページ目（行がない）から 5・6 に戻っている
+        for (i, n) in ["5", "6", "7", "8", "5", "6"].iter().enumerate() {
+            let pb = if i == 0 { pb_hit([900, 100, 20, 800], "あのロポットと", 3).into_iter().collect() } else { vec![] };
+            store(&book, &format!("{:04}", i + 1), PageCheck { nombre: Some(Nombre { bbox: [1, 2, 3, 4], text: n.to_string() }), pb }).unwrap();
+        }
+        assert!(todo(&book).is_empty());
+        let get = || -> Vec<Issue> { check(&dir, &Options::default()).unwrap().into_iter().filter(|i| i.kind == "pb" || i.kind == "order").collect() };
+        let v = get();
+        assert_eq!(v.iter().map(|i| (i.kind.as_str(), i.index, i.matched.as_str())).collect::<Vec<_>>(), [("pb", 0, "ポ"), ("order", 4, "5")]);
+        assert_eq!((v[0].fixes.clone(), v[1].fixes.len(), v[1].bbox), (vec!["ボ".to_string()], 0, [1, 2, 3, 4]));
+        assert!(check(&dir, &Options { todo_only: true, with_ok: false }).unwrap().iter().all(|i| i.kind != "pb" && i.kind != "order"));
+        // 調べただけではページのファイルは変わらない
+        assert_eq!(std::fs::read_to_string(dir.join("pages/0001.json")).unwrap(), file);
+        // 直す・正しい
+        let fix = Fix { id: v[0].id.clone(), line: v[0].line, start: v[0].start, end: v[0].end, text: v[0].text.clone(), to: "ボ".into(), join: false, split: false };
+        assert_eq!(apply(&dir, vec![fix], "Mac").unwrap().fixed, 1);
+        accept(&dir, vec![Accept { id: v[1].id.clone(), key: v[1].key.clone() }], true, "Mac").unwrap();
+        assert!(get().is_empty());
+        // OCR し直すページは、また調べる
+        crate::imgcheck::forget(&book, "0002").unwrap();
+        assert_eq!(todo(&book), ["0002"]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

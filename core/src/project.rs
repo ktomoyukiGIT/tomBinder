@@ -435,6 +435,11 @@ pub fn move_into_source(dir: &Path) -> Result<PathBuf, String> {
             let json = serde_json::to_string_pretty(&v).map_err(|e| e.to_string())?;
             std::fs::write(tmp.join("pages").join(format!("{}.json", p.id)), json).map_err(|e| e.to_string())?;
         }
+        // 画像で調べた結果（imgcheck.rs）
+        let check = book.dir.join(crate::imgcheck::FILE);
+        if check.is_file() {
+            std::fs::copy(&check, tmp.join(crate::imgcheck::FILE)).map_err(|e| e.to_string())?;
+        }
         let mut project = book.project.clone();
         project.images = "..".into();
         for p in &mut project.pages {

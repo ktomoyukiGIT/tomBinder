@@ -135,7 +135,8 @@ function annotEdit(kind, n, v, s, e) {
   }
   if (kind === "pagebreak" || kind === "hr" || kind === "pagecenter") {
     // ページの左右中央（2026-11-18）：扉・献辞などのページの中身を、ページの左右の中央に置く（一行で置く注記）
-    const note = { pagebreak: "［＃改ページ］", hr: "［＃区切り線］", pagecenter: "［＃ページの左右中央］" }[kind];
+    // 区切り線は種類と長さまで書く（SoraEPUB が読むのはこの形だけ）
+    const note = { pagebreak: "［＃改ページ］", hr: "［＃区切り線、実線、１０字］", pagecenter: "［＃ページの左右中央］" }[kind];
     return put(e, e, note, e + note.length);
   }
   if (kind === "warinl") {

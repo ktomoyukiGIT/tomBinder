@@ -3,6 +3,7 @@
 
 mod engine;
 mod images;
+mod imgcheck;
 mod menu;
 mod ocr;
 mod pdf;
@@ -22,6 +23,8 @@ use tauri_plugin_dialog::DialogExt;
 
 struct AppState {
     ocr: Arc<ocr::OcrState>,
+    /// 校正の「画像で調べる」
+    imgcheck: Arc<imgcheck::CheckState>,
     /// 本の保存先の外にあって、画像を出してよい本のフォルダ（段階6までの形の本で、開いたもの）
     book_dirs: Mutex<Vec<PathBuf>>,
 }
@@ -211,6 +214,9 @@ fn start_ocr(app: AppHandle, state: State<AppState>, source: String) -> Result<(
 /// 本のページを OCR し直す（そのページの OCR の結果と修正は消える）。ids が空なら未処理のページだけ
 #[tauri::command]
 fn ocr_pages(app: AppHandle, state: State<AppState>, dir: String, ids: Vec<String>) -> Result<(), String> {
+    if state.imgcheck.running.load(Ordering::SeqCst) {
+        return Err("校正の「画像で調べる」が動いています。終わるのを待つか、校正の画面でやめてください".into());
+    }
     let st = state.ocr.clone();
     if st.running.swap(true, Ordering::SeqCst) {
         return Err("OCRを実行中です".into());
@@ -513,6 +519,46 @@ async fn proof_accept(dir: String, items: Vec<tombinder_core::proof::Accept>, ok
     tombinder_core::proof::accept(&PathBuf::from(dir), items, ok, "Mac")
 }
 
+/// 「画像で調べる」をまだしていないページの数
+#[tauri::command]
+async fn proof_image_todo(dir: String) -> Result<usize, String> {
+    Ok(tombinder_core::imgcheck::todo(&project::Book::open(&PathBuf::from(dir))?).len())
+}
+
+/// 画像で調べる（ノンブルと、パ行・バ行の字）。結果は本の image_check.json に書く（ページのファイルは変えない）。
+/// 1ページ読むごとに "proof-image-progress"（{dir, done, total}）を送る
+#[tauri::command]
+async fn proof_image_check(app: AppHandle, state: State<'_, AppState>, dir: String) -> Result<imgcheck::Summary, String> {
+    if state.ocr.running.load(Ordering::SeqCst) {
+        return Err("OCRを実行中です。終わってから調べてください".into());
+    }
+    let s = settings::load(&app);
+    let engine = settings::check_engine(&s);
+    if !engine.ok {
+        return Err(engine.message);
+    }
+    let st = state.imgcheck.clone();
+    if st.running.swap(true, Ordering::SeqCst) {
+        return Err("画像で調べているところです".into());
+    }
+    st.cancel.store(false, Ordering::SeqCst);
+    let st2 = st.clone();
+    let r = tauri::async_runtime::spawn_blocking(move || {
+        imgcheck::run(&s, &PathBuf::from(&dir), &st2.cancel, |done, total| {
+            let _ = app.emit("proof-image-progress", serde_json::json!({ "dir": dir, "done": done, "total": total }));
+        })
+    })
+    .await;
+    st.running.store(false, Ordering::SeqCst);
+    r.map_err(|e| e.to_string())?
+}
+
+/// 「画像で調べる」を途中でやめる（調べたページの結果は残る）
+#[tauri::command]
+fn proof_image_stop(state: State<AppState>) {
+    state.imgcheck.cancel.store(true, Ordering::SeqCst);
+}
+
 /// 書名と著者を直す（書き出しの1行目・2行目）
 #[tauri::command]
 async fn set_book_meta(dir: String, title: String, author: String) -> Result<(), String> {
@@ -597,6 +643,7 @@ fn main() {
     tauri::Builder::default()
         .manage(AppState {
             ocr: Arc::new(ocr::OcrState::default()),
+            imgcheck: Arc::default(),
             book_dirs: Mutex::new(Vec::new()),
         })
         .manage(menu::MenuItems::default())
@@ -673,7 +720,10 @@ fn main() {
             proof_apply,
             proof_accept,
             proof_accept_group,
-            proof_reread
+            proof_reread,
+            proof_image_todo,
+            proof_image_check,
+            proof_image_stop
         ])
         .build(tauri::generate_context!())
         .expect("tomBinder の起動に失敗しました")

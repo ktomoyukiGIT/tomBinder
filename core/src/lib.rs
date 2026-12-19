@@ -11,10 +11,12 @@
 //! - frames：行の枠を手で直す（足す・分ける・まとめる。段階9）
 //! - search：本全体の検索・置換と本の規則（段階10③）
 //! - proof：校正（本全体の怪しい所の一覧・候補で直す・これは正しい）
+//! - imgcheck：画像で調べた結果（校正の「ページの順」「パ行・バ行」）
 
 pub mod binder;
 pub mod conflict;
 pub mod frames;
+pub mod imgcheck;
 pub mod convert;
 pub mod library;
 pub mod project;

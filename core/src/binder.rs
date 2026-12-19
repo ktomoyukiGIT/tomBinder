@@ -148,6 +148,9 @@ pub fn is_end_note(body: &str) -> bool {
     body == "地付き" || body.strip_prefix("地から").and_then(|b| b.strip_suffix("字上げ")).map_or(false, is_digits)
 }
 
+/// 種類と長さのない［＃区切り線］（前の版で入れたもの）は、SoraEPUB が読める形にして書き出す
+const HR_NOTE: &str = "［＃区切り線、実線、１０字］";
+
 /// 1行のテキストを、本文と一行で置く注記に分ける（(注記か, 文字列)）。外字の ※［＃…］ は本文のまま
 fn split_notes(text: &str) -> Vec<(bool, String)> {
     let mut out: Vec<(bool, String)> = Vec::new();
@@ -165,7 +168,8 @@ fn split_notes(text: &str) -> Vec<(bool, String)> {
                 out.push((false, std::mem::take(&mut buf)));
             }
             buf.clear();
-            out.push((true, rest[i..end].to_string()));
+            let note = if body == "区切り線" { HR_NOTE } else { &rest[i..end] };
+            out.push((true, note.to_string()));
         } else {
             buf.push_str(&rest[..end]);
         }
@@ -841,6 +845,12 @@ mod tests {
         );
         assert_eq!(split_notes("［＃傍点］あ［＃傍点終わり］"), vec![(false, "［＃傍点］あ［＃傍点終わり］".into())]);
         assert_eq!(split_notes("［＃改ページ］"), vec![(true, "［＃改ページ］".into())]);
+        // 区切り線：前の版の形は、種類と長さを補う。書いてあるものはそのまま
+        assert_eq!(
+            split_notes("あ［＃区切り線］い"),
+            vec![(false, "あ".into()), (true, "［＃区切り線、実線、１０字］".into()), (false, "い".into())]
+        );
+        assert_eq!(split_notes("［＃区切り線、破線、５字］"), vec![(true, "［＃区切り線、破線、５字］".into())]);
         assert_eq!(split_notes("※［＃「てへん＋劣」、U+6318］"), vec![(false, "※［＃「てへん＋劣」、U+6318］".into())]);
     }
 

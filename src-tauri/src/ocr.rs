@@ -207,6 +207,7 @@ pub fn forget_page(book: &Book, id: &str) {
         }
     }
     let _ = std::fs::remove_file(book.pages_dir().join(format!("{id}.json")));
+    let _ = tombinder_core::imgcheck::forget(book, id);
 }
 
 fn run_book(app: &AppHandle, state: &OcrState, settings: &Settings, book: Book, started: Instant, finish: impl Fn(Done)) {

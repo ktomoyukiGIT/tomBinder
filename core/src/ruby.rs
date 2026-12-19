@@ -131,22 +131,26 @@ pub fn apply(page: &mut Page, segs: &[Segment], auto_insert: bool) -> (usize, us
             continue;
         }
         let mut chars: Vec<char> = line.text.chars().collect();
+        // at は OCR の原文を整えたもので数えている。行の頭が割れた二倍ダーシの「―」
+        // （convert::fix_split_dashes）なら、原文の「――」より1字短い
+        let shift = usize::from(clean_text(&line.ocr).starts_with("――") && !line.text.starts_with("――"));
         // 後ろから入れると、前の位置がずれない
         let mut last_start = usize::MAX;
         for r in line.rubies.iter().rev() {
+            let Some(at) = r.at.checked_sub(shift) else { continue };
             let blen = r.base.chars().count();
             let ok = r.text.chars().all(is_kana)
                 && r.base.chars().all(is_kanji)
-                && r.at + blen <= chars.len()
-                && r.at + blen <= last_start
-                && chars[r.at..r.at + blen].iter().collect::<String>() == r.base;
+                && at + blen <= chars.len()
+                && at + blen <= last_start
+                && chars[at..at + blen].iter().collect::<String>() == r.base;
             if !ok {
                 continue;
             }
-            let prev = if r.at > 0 { Some(chars[r.at - 1]) } else { None };
+            let prev = if at > 0 { Some(chars[at - 1]) } else { None };
             let note: Vec<char> = notation(prev, &r.base, &r.text).chars().collect();
-            chars.splice(r.at..r.at + blen, note);
-            last_start = r.at;
+            chars.splice(at..at + blen, note);
+            last_start = at;
             inserted += 1;
         }
         line.text = chars.into_iter().collect();
@@ -264,5 +268,21 @@ mod tests {
         // 2回目は既に入っているので入れない
         let (_, ins2) = apply(&mut page, &segs, true);
         assert_eq!(ins2, 0);
+    }
+
+    /// 行の頭が割れた二倍ダーシの「―」でも、ルビは親文字の所に入る
+    #[test]
+    fn ruby_after_split_dash() {
+        let mut page: Page = serde_json::from_str(
+            r#"{"image":"x","size":[600,1000],"status":"未確認","continues":false,"marks":[],"lines":[
+               {"box":[130,100,30,600],"ocr":"話をして-","text":"話をして-","conf":0.9,"role":"本文","indent":false,"ruby":false,"joins":true},
+               {"box":[100,100,30,600],"ocr":"-眼窩は暗い","text":"-眼窩は暗い","conf":0.9,"role":"本文","indent":false,"ruby":true,"joins":false}]}"#,
+        )
+        .unwrap();
+        crate::convert::fill_width(&mut page);
+        assert_eq!(page.lines[1].text, "―眼窩は暗い");
+        // 「――眼窩は暗い」の7字で割ると、眼窩は3〜4字目（y 271〜443）
+        assert_eq!(apply(&mut page, &[seg(131, 280, 14, 150, "がんか")], true), (1, 1));
+        assert_eq!(page.lines[1].text, "―眼窩《がんか》は暗い");
     }
 }

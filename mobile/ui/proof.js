@@ -1,5 +1,6 @@
 // 校正の一覧（仕様書15章）。判定は core の proof.rs で、Mac と同じ。
 // 画像の切り抜きと見比べて、候補で直す・つなぐ・「正しい」（Mac と同じ。字が少ない行の読み直しと、
+// 画像で調べる（ページの順・パ行とバ行）、
 // 全角半角の「この本ではどちらでもよい」は Mac で。字が少ない行には「読み直す」の印を付けておける）。行を押すとそのページのエディタのタブでその行を選ぶ
 
 const PF = { issues: [], busy: false, choice: new Map(), obs: null, rows: new Map(), queue: Promise.resolve(), run: null };
@@ -16,7 +17,11 @@ const PF_KINDS = [
   ["bracket", "括弧の対"],
   ["width", "全角半角"],
   ["similar", "似た字"],
+  ["ruby", "ルビの小さいかな"],
+  ["number", "章番号の並び"],
   ["short", "字が少ない"],
+  ["pb", "パ行・バ行"],
+  ["order", "ページの順"],
 ];
 
 async function openProof() {
@@ -108,7 +113,7 @@ function pfRow(h) {
   const row = document.createElement("div");
   row.className = "sr-row" + (h.ok ? " ok" : "");
   PF.rows.set(h, row);
-  const where = h.kind === "broken" ? `${h.index + 1}ページ` : `${h.index + 1}ページ・${h.line + 1}行目`;
+  const where = h.kind === "broken" || h.kind === "order" ? `${h.index + 1}ページ` : `${h.index + 1}ページ・${h.line + 1}行目`;
   const head = document.createElement("div");
   head.className = "pf-head";
   const info = document.createElement("div");
@@ -246,13 +251,19 @@ function pfRedraw(h) {
 /** 候補で直す・つなぐ（調べたあとで変わったページは直さずに知らせる） */
 function pfFix(h, b) {
   pfDo(h, b, "直しています…", async () => {
-    const fix = { id: h.id, line: h.line, start: h.start, end: h.end, text: h.text };
+    const fix = { id: h.id, line: h.line, start: h.start, end: h.end, text: h.text, split: h.split };
     const to = h.join ? "" : h.fixes[PF.choice.get(h) || 0];
     const r = await invoke("proof_apply", { dir: BOOK.dir, fixes: [{ ...fix, to, join: h.join }] });
     if (r.stale.length) {
       SR.last = h;
       await pfRunNow();
       $("pf-msg").textContent = "調べたあとでこのページが変わっていたので、直していません。調べ直しました";
+      return;
+    }
+    // 次の行の頭も一緒に直したので、次の行の箇所の位置も変わる。調べ直す
+    if (h.split) {
+      SR.last = h;
+      await pfRunNow();
       return;
     }
     pfDrop(h);

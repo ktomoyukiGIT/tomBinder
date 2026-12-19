@@ -415,7 +415,69 @@ pub fn clean_cand(page: &Page, i: usize, raw: &str) -> String {
 /// 引用符を〝〟にしたあとの英字・数字のそろえ直し（fix_page_quotes）も同じに見る
 pub fn same_as_ocr(text: &str, ocr: &str) -> bool {
     let n = |s: &str| s.replace(['"', '“', '”', '〟'], "〝");
-    n(text) == fix_line(&n(&clean_text(ocr)))
+    let (text, ocr) = (n(text), fix_line(&n(&clean_text(ocr))));
+    // 行をまたいで割れた二倍ダーシ（fix_split_dashes）で、行の端の「――」を「―」にした行も同じに見る
+    text == ocr || (edge_dashes(&text) != edge_dashes(&ocr) && fix_line(&text) == ocr)
+}
+
+/// 行の頭と終わりの「―」の字数
+fn edge_dashes(s: &str) -> (usize, usize) {
+    let n = |it: &mut dyn Iterator<Item = char>| it.take_while(|&c| c == '―').count();
+    (n(&mut s.chars()), n(&mut s.chars().rev()))
+}
+
+/// 行をまたいで割れた二倍ダーシ：行の終わりと、つながる次の行の頭
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SplitDash {
+    pub line: usize,
+    pub next: usize,
+    /// 今の字数（line の終わり・next の頭）。1字ずつが正しい形
+    pub tail: usize,
+    pub head: usize,
+}
+
+/// 印刷の「――」が行末で割れ、前の行の終わりと次の行の頭に1字ずつある所を探す。
+/// OCR はどちらも1字に読むので、fix_width で両方が「――」になり、つなぐと4字になってしまう。
+/// つながる行（joins）で、OCR の原文がどちらも1字、今の字数がどちらも1〜2字のものだけ。
+/// 段落の切れ目をはさむもの（「…だった――」⏎「――そうか」）は、それぞれ二倍ダーシなので見ない
+pub fn split_dashes(page: &Page) -> Vec<SplitDash> {
+    let one = |it: &mut dyn Iterator<Item = char>| it.take_while(|&c| DASHES.contains(c)).count() == 1;
+    let idx: Vec<usize> = (0..page.lines.len())
+        .filter(|&i| !is_skipped_role(&page.lines[i].role) && !page.lines[i].text.trim().is_empty())
+        .collect();
+    let mut out = Vec::new();
+    for w in idx.windows(2) {
+        let (a, b) = (&page.lines[w[0]], &page.lines[w[1]]);
+        if a.joins != Some(true) || a.role != b.role || a.role == "割注" {
+            continue;
+        }
+        let (tail, head) = (edge_dashes(&a.text).1, edge_dashes(&b.text).0);
+        if (1..=2).contains(&tail)
+            && (1..=2).contains(&head)
+            && one(&mut a.ocr.trim().chars().rev())
+            && one(&mut b.ocr.trim().chars())
+        {
+            out.push(SplitDash { line: w[0], next: w[1], tail, head });
+        }
+    }
+    out
+}
+
+/// 割れた二倍ダーシの1か所を、1字ずつ（「―」⏎「―」）にする
+pub fn fix_split_dash(page: &mut Page, d: SplitDash) {
+    if d.tail == 2 {
+        page.lines[d.line].text.pop();
+    }
+    if d.head == 2 {
+        page.lines[d.next].text.remove(0);
+    }
+}
+
+/// 割れた二倍ダーシを全部直す（取り込みのときと、未確認のページを開いたとき）
+fn fix_split_dashes(page: &mut Page) {
+    for d in split_dashes(page) {
+        fix_split_dash(page, d);
+    }
 }
 
 /// 縦中横（［＃縦中横］…［＃縦中横終わり］）の外だけに f を当てる。中の字（21、!? など）は半角のまま
@@ -480,19 +542,16 @@ pub fn fill_width(page: &mut Page) -> bool {
     if page.status == "確認済み" {
         return false;
     }
-    let mut changed = false;
-    for l in page.lines.iter_mut() {
-        let t = fix_line(&l.text);
-        if t != l.text {
-            l.text = t;
-            changed = true;
-        }
-    }
     let before: Vec<String> = page.lines.iter().map(|l| l.text.clone()).collect();
+    for l in page.lines.iter_mut() {
+        l.text = fix_line(&l.text);
+    }
     let mut texts: Vec<&mut String> =
         page.lines.iter_mut().filter(|l| !is_skipped_role(&l.role)).map(|l| &mut l.text).collect();
     fix_page_quotes(&mut texts);
-    changed || page.lines.iter().zip(before).any(|(l, b)| l.text != b)
+    // fix_line は1字の「―」を「――」にするので、割れた二倍ダーシは最後に1字ずつへ戻す
+    fix_split_dashes(page);
+    page.lines.iter().zip(before).any(|(l, b)| l.text != b)
 }
 
 /// 取り込み時の文字の整え：
@@ -757,6 +816,7 @@ pub fn convert_xml(xml: &str, image_name: &str) -> Result<Page, String> {
         proof_ok: Vec::new(),
     };
     sync_last_join(&mut page);
+    fix_split_dashes(&mut page);
     Ok(page)
 }
 
@@ -1587,5 +1647,14 @@ mod tests {
         let mut d = ")".to_string();
         fix_page_quotes(&mut [&mut d]);
         assert_eq!(d, ")");
+    }
+
+    /// 行をまたいで割れた二倍ダーシを1字ずつにした行も「まだ手を入れていない行」に見る（ルビの自動挿入のため）
+    #[test]
+    fn split_dash_same_as_ocr() {
+        assert!(same_as_ocr("話をして―", "話をして-"));
+        assert!(same_as_ocr("―そう", "-そう"));
+        assert!(same_as_ocr("話をして――", "話をして-"));
+        assert!(!same_as_ocr("話をした―", "話をして-"));
     }
 }
