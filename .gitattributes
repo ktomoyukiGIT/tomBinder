@@ -1,0 +1,2 @@
+# 受け渡しの見本は、どの OS でも同じバイトで比べる
+core/tests/handoff/** text eol=lf

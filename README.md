@@ -68,6 +68,7 @@ cd core && cargo test
 cd src-tauri && cargo test
 cd mobile/src-tauri && cargo test
 node scripts/check_ui.mjs   # 画面の JavaScript・CSS の確かめ
+node scripts/test_ui.mjs    # 注記の入れ方とプレビューの動きの確かめ
 ```
 
 ## 文書

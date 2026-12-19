@@ -1,0 +1,137 @@
+{
+ "image": "0002.jpg",
+ "size": [
+  900,
+  1000
+ ],
+ "status": "未確認",
+ "lines": [
+  {
+   "box": [
+    800,
+    100,
+    20,
+    800
+   ],
+   "ocr": "葛󠄀城《かつらぎ》と𠮷野家《よしのや》へ続く。",
+   "text": "葛󠄀城《かつらぎ》と𠮷野家《よしのや》へ続く。",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": false,
+   "ruby": false,
+   "joins": false,
+   "flag": "読み直す"
+  },
+  {
+   "box": [
+    770,
+    100,
+    20,
+    800
+   ],
+   "ocr": "次は《《そのままの括弧》》と※［＃「てへん＋劣」、U+6318］と※［＃「謎の字」］。",
+   "text": "次は《《そのままの括弧》》と※［＃「てへん＋劣」、U+6318］と※［＃「謎の字」］。",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": true,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    740,
+    100,
+    20,
+    800
+   ],
+   "ocr": "この［＃知らない注記］は残す。がと👨‍👩‍👧も残す。閉じない［＃注記",
+   "text": "この［＃知らない注記］は残す。がと👨‍👩‍👧も残す。閉じない［＃注記",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": true,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    710,
+    100,
+    20,
+    800
+   ],
+   "ocr": "［＃ここから２字下げ］手紙の一行目。",
+   "text": "［＃ここから２字下げ］手紙の一行目。",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": false,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    680,
+    100,
+    20,
+    800
+   ],
+   "ocr": "手紙の二行目。［＃ここで字下げ終わり］",
+   "text": "手紙の二行目。［＃ここで字下げ終わり］",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": false,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    650,
+    100,
+    20,
+    800
+   ],
+   "ocr": "右のとおり。",
+   "text": "右のとおり。",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": true,
+   "ruby": false,
+   "joins": true
+  },
+  {
+   "box": [
+    620,
+    100,
+    20,
+    800
+   ],
+   "ocr": "［＃地付き］山田太郎",
+   "text": "［＃地付き］山田太郎",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": false,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    590,
+    100,
+    20,
+    800
+   ],
+   "ocr": "前の行。［＃改ページ］",
+   "text": "前の行。［＃改ページ］",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": true,
+   "ruby": false,
+   "joins": false
+  }
+ ],
+ "marks": [],
+ "ruby_read": true,
+ "wari_read": true,
+ "wari_order": true,
+ "blank_read": true,
+ "continues": false
+}

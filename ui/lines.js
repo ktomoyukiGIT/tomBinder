@@ -57,7 +57,8 @@ function isKanji(c) {
 }
 /** 青空文庫形式の注記（前の文字が漢字なら ｜ を付ける。ruby.rs の notation と同じ） */
 function rubyNotation(prev, base, text) {
-  const bar = (prev && isKanji(prev)) || ![...base].every(isKanji);
+  // 前の文字が異体字セレクタ（IVS）なら、その前は漢字とみなす
+  const bar = (prev && (isKanji(prev) || /^[\uFE00-\uFE0F\u{E0100}-\u{E01EF}]$/u.test(prev))) || ![...base].every(isKanji);
   return (bar ? "｜" : "") + base + "《" + text + "》";
 }
 /** 読み取ったルビが、もう本文に入っているか */

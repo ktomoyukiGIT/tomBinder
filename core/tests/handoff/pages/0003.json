@@ -1,0 +1,121 @@
+{
+ "image": "0003.jpg",
+ "size": [
+  900,
+  1000
+ ],
+ "status": "確認済み",
+ "lines": [
+  {
+   "box": [
+    800,
+    100,
+    20,
+    800
+   ],
+   "ocr": "［＃大見出し］第二章［＃大見出し終わり］",
+   "text": "［＃大見出し］第二章［＃大見出し終わり］",
+   "conf": 0.95,
+   "role": "見出し",
+   "indent": false,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    400,
+    100,
+    20,
+    800
+   ],
+   "ocr": "注は",
+   "text": "注は",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": true,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    414,
+    900,
+    20,
+    90
+   ],
+   "ocr": "右の行",
+   "text": "右の行",
+   "conf": 0.95,
+   "role": "割注",
+   "indent": false,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    400,
+    900,
+    20,
+    90
+   ],
+   "ocr": "左の行",
+   "text": "左の行",
+   "conf": 0.95,
+   "role": "割注",
+   "indent": false,
+   "ruby": false,
+   "joins": true
+  },
+  {
+   "box": [
+    370,
+    100,
+    20,
+    800
+   ],
+   "ocr": "ここまで。",
+   "text": "ここまで。",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": false,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    650,
+    100,
+    20,
+    800
+   ],
+   "ocr": "［＃図（fig_01.jpg）入る：町の絵］",
+   "text": "［＃図（fig_01.jpg）入る：町の絵］",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": false,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    620,
+    100,
+    20,
+    800
+   ],
+   "ocr": "終わり。",
+   "text": "終わり。",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": true,
+   "ruby": false,
+   "joins": false
+  }
+ ],
+ "marks": [],
+ "ruby_read": true,
+ "wari_read": true,
+ "wari_order": true,
+ "blank_read": true,
+ "continues": false
+}

@@ -5,12 +5,22 @@
 use crate::convert::{fill_joins, is_skipped_role, last_text_line, Page};
 use crate::library::read_page_full;
 use crate::project::Book;
-use crate::ruby::is_kanji;
+use crate::ruby::{is_kanji, is_variation};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// 段落の頭に全角スペースを入れない文字（会話文などの開き括弧）
 const NO_SPACE_OPENERS: &str = "「『（【〔〈《［｛“‘";
+
+/// 字下げの段落でも、頭に全角スペースを入れないか。頭の注記（［＃傍点］など）の後ろの、最初の文字で決める
+/// （開き括弧か、もう全角スペースがあるとき。注記だけの行にも入れない）
+fn no_space_head(text: &str) -> bool {
+    let mut rest = text;
+    while let Some((_, r)) = rest.strip_prefix("［＃").and_then(|r| r.split_once('］')) {
+        rest = r;
+    }
+    rest.chars().next().map_or(true, |c| c == '　' || NO_SPACE_OPENERS.contains(c))
+}
 
 /// 段落の一片（どのページの文か）
 #[derive(Debug, Clone, Serialize)]
@@ -82,12 +92,12 @@ fn guard_ruby_open(prev_last: Option<char>, open_bar: bool, text: &str) -> Strin
     if text.chars().next().map_or(false, |n| crate::convert::space_after_bang(p, n)) {
         return format!("　{text}");
     }
-    if !is_kanji(p) || open_bar {
+    if !(is_kanji(p) || is_variation(p)) || open_bar {
         return text.to_string();
     }
     let chars: Vec<char> = text.chars().collect();
-    let run = chars.iter().take_while(|&&c| is_kanji(c)).count();
-    if run > 0 && chars.get(run) == Some(&'《') {
+    let run = chars.iter().take_while(|&&c| is_kanji(c) || is_variation(c)).count();
+    if run > 0 && is_kanji(chars[0]) && chars.get(run) == Some(&'《') {
         format!("｜{text}")
     } else {
         text.to_string()
@@ -368,8 +378,7 @@ impl Builder {
                         let para = self.cur.get_or_insert_with(|| Para { kind: l.role.clone(), pieces: Vec::new(), blank: 0 });
                         let t = if para.pieces.iter().all(|p| p.text.is_empty()) {
                             // 段落の頭
-                            let opener = seg.chars().next().map_or(false, |c| NO_SPACE_OPENERS.contains(c));
-                            if l.role == "本文" && l.indent && line_head && !opener && !para_head && !seg.starts_with('　') {
+                            if l.role == "本文" && l.indent && line_head && !para_head && !no_space_head(&seg) {
                                 format!("　{seg}")
                             } else {
                                 seg
@@ -635,6 +644,9 @@ mod tests {
         assert_eq!(guard_ruby(Some('郡'), "｜洞戸《ほらど》"), "｜洞戸《ほらど》");
         assert_eq!(guard_ruby(Some('郡'), "洞戸村"), "洞戸村");
         assert_eq!(guard_ruby(None, "洞戸《ほらど》"), "洞戸《ほらど》");
+        // 異体字セレクタ（IVS）つきの漢字も漢字とみなす
+        assert_eq!(guard_ruby(Some('郡'), "葛\u{E0100}城《かつらぎ》"), "｜葛\u{E0100}城《かつらぎ》");
+        assert_eq!(guard_ruby(Some('\u{E0100}'), "城《じょう》"), "｜城《じょう》");
         // ｜親文字 が前の行から続いているときは足さない（2026-11-18）
         assert_eq!(guard_ruby_open(Some('去'), true, "事《こと》"), "事《こと》");
         let pc = |t: &str| Piece { page: 0, line: Some(0), text: t.into(), page_start: false };
@@ -735,6 +747,17 @@ mod tests {
         assert_eq!(st, vec!["［＃ここから２字下げ］".to_string()]);
         carry_ranges("［＃ここで字下げ終わり］", &mut st);
         assert!(st.is_empty());
+    }
+
+    /// 段落の頭の空白：行の中の注記（傍点・太字など）で始まる段落にも入れる。会話文などには入れない
+    #[test]
+    fn opener() {
+        for t in ["［＃傍点］大事［＃傍点終わり］な", "［＃太字］［＃傍点］大事", "［＃謎の注記］は残す", "※［＃「てへん＋劣」、U+6318］", "本文"] {
+            assert!(!no_space_head(t), "{t}");
+        }
+        for t in ["「会話", "［＃傍点］「会話［＃傍点終わり］」", "［＃太字］［＃傍点］『題", "［＃傍点］　空白", "　空白", "［注］", "［＃謎の注記］", "［＃閉じない"] {
+            assert!(no_space_head(t), "{t}");
+        }
     }
 
     /// 空行（段階10②）：段落のあとに数だけ入れる。見出しの前後の空行とは多いほうだけ

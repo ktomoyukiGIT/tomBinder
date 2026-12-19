@@ -1,0 +1,137 @@
+{
+ "image": "0001.jpg",
+ "size": [
+  900,
+  1000
+ ],
+ "status": "確認済み",
+ "lines": [
+  {
+   "box": [
+    800,
+    100,
+    20,
+    800
+   ],
+   "ocr": "第一章　星の町",
+   "text": "第一章　星の町",
+   "conf": 0.95,
+   "role": "見出し",
+   "indent": false,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    770,
+    100,
+    20,
+    800
+   ],
+   "ocr": "１２の月と３本の木。",
+   "text": "12の月と3本の木。半角(かっこ)と!?は、手で直したまま",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": true,
+   "ruby": false,
+   "joins": true
+  },
+  {
+   "box": [
+    740,
+    100,
+    20,
+    800
+   ],
+   "ocr": "残る。山と山と［＃傍点］山［＃傍点終わり］が並ぶ。",
+   "text": "残る。山と山と［＃傍点］山［＃傍点終わり］が並ぶ。",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": false,
+   "ruby": false,
+   "joins": false,
+   "blank": 1
+  },
+  {
+   "box": [
+    710,
+    100,
+    20,
+    800
+   ],
+   "ocr": "ここは柱",
+   "text": "ここは柱",
+   "conf": 0.95,
+   "role": "柱",
+   "indent": false,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    680,
+    100,
+    20,
+    800
+   ],
+   "ocr": "お｜母さん《かあさん》と本漢字《ほんかんじ》［＃「本漢字」の左に「よみ」のルビ］の話。",
+   "text": "お｜母さん《かあさん》と本漢字《ほんかんじ》［＃「本漢字」の左に「よみ」のルビ］の話。",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": true,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    650,
+    100,
+    20,
+    800
+   ],
+   "ocr": "［＃太字］［＃傍線］重《かさ》なり［＃傍線終わり］［＃太字終わり］と［＃縦中横］12［＃縦中横終わり］日。",
+   "text": "［＃太字］［＃傍線］重《かさ》なり［＃傍線終わり］［＃太字終わり］と［＃縦中横］12［＃縦中横終わり］日。",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": true,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    620,
+    100,
+    20,
+    800
+   ],
+   "ocr": "話は郡",
+   "text": "話は郡",
+   "conf": 0.95,
+   "role": "本文",
+   "indent": true,
+   "ruby": false,
+   "joins": false
+  },
+  {
+   "box": [
+    590,
+    100,
+    20,
+    800
+   ],
+   "ocr": "5",
+   "text": "5",
+   "conf": 0.95,
+   "role": "ノンブル",
+   "indent": false,
+   "ruby": false,
+   "joins": false
+  }
+ ],
+ "marks": [],
+ "ruby_read": true,
+ "wari_read": true,
+ "wari_order": true,
+ "blank_read": true,
+ "continues": true
+}

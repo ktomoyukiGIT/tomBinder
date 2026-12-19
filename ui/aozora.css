@@ -48,7 +48,9 @@
 .ul.left { border-left-style: solid; } .ul2.left { border-left: 3px double currentColor; } .ul-dot.left { border-left-style: dotted; } .ul-dash.left { border-left-style: dashed; }
 .ul-wave.left { text-underline-position: left; }
 ruby.rleft { ruby-position: under; -webkit-ruby-position: after; }
+ruby.rleft > ruby:not(.rleft) { ruby-position: over; -webkit-ruby-position: before; } /* 左右の両方にルビ：内側は右 */
 ruby.rnote rt { color: var(--muted); }
+.tcy rt { -webkit-text-combine: none; text-combine-upright: none; } /* 縦中横の字のルビ（読みまで縦中横にしない） */
 .rp.blk-yoko { writing-mode: horizontal-tb; }
 .rp.blk-kakomi { border-top: 1px solid currentColor; border-bottom: 1px solid currentColor; padding-block: 0.3em; }
 .rp.blk-kakomi.blk-first { border-right: 1px solid currentColor; padding-right: 0.3em; }

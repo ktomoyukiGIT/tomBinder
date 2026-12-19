@@ -1,0 +1,28 @@
+{
+ "format": 1,
+ "title": "受け渡しの見本",
+ "author": "見本 太郎",
+ "source_dir": "",
+ "created": "",
+ "pages": [
+  {
+   "id": "0001",
+   "image": "0001.jpg",
+   "original": "1.jpg"
+  },
+  {
+   "id": "0002",
+   "image": "0002.jpg",
+   "original": "2.jpg"
+  },
+  {
+   "id": "0003",
+   "image": "0003.jpg",
+   "original": "3.jpg"
+  }
+ ],
+ "ocr": {
+  "engine": "NDLOCR-Lite",
+  "finished": null
+ }
+}

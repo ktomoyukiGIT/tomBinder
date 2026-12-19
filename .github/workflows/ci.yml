@@ -1,4 +1,4 @@
-# テスト：3か所の cargo test と画面の確かめ（check_ui.mjs）を、Linux と Windows で回す。
+# テスト：3か所の cargo test と画面の確かめ（check_ui.mjs・test_ui.mjs）を、Linux と Windows で回す。
 # macOS は Actions の分を多く使う（非公開のリポジトリでは10倍に数える）ので、手動で動かしたときだけ。
 name: test
 
@@ -51,6 +51,9 @@ jobs:
 
       - name: 画面の JS・CSS を確かめる
         run: node scripts/check_ui.mjs
+
+      - name: 共有の JS の動き（注記・ルビが消えないか）を確かめる
+        run: node scripts/test_ui.mjs
 
       - name: core のテスト
         working-directory: core

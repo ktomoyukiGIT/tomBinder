@@ -4,7 +4,11 @@
 // 注記の書き方は SoraEPUB（05_SoraEPUB注記連携仕様.md）が対応しているものに合わせる（もとは egword2epub に合わせていた）。
 
 const AZ = (() => {
-  const KANJI_SRC = "[\\u4E00-\\u9FFF\\u3400-\\u4DBF\\uF900-\\uFAFF々〆〇ヶ]|[\\uD840-\\uD87F][\\uDC00-\\uDFFF]";
+  // 漢字1字。すぐ後ろの異体字セレクタ（IVS など）も含める（SoraEPUB のルビの親文字と同じ）
+  const KANJI_SRC =
+    "(?:[\\u4E00-\\u9FFF\\u3400-\\u4DBF\\uF900-\\uFAFF々〆〇ヶ]|[\\uD840-\\uD87F][\\uDC00-\\uDFFF])(?:[\\uFE00-\\uFE0F]|\\uDB40[\\uDD00-\\uDDEF])?";
+  /** 見た目の1字ずつに分ける（補助面の漢字・異体字セレクタ・結合文字を割らない） */
+  const clusters = (s) => s.match(/\P{M}\p{M}*|\p{M}+/gu) ?? [];
   const SEP = "\u0001"; // 一片（行）の区切り
 
   function esc(s) {
@@ -99,7 +103,7 @@ const AZ = (() => {
     let m;
     while ((m = re.exec(s))) {
       const n = [...m[1]].length;
-      const head = [...s.slice(0, m.index)];
+      const head = clusters(s.slice(0, m.index));
       if (head.length < n) continue;
       const base = head.slice(-n).join("");
       if (/[｜《》［］＃\u0001]/.test(base) || head[head.length - n - 1] === "｜") continue;
@@ -108,6 +112,17 @@ const AZ = (() => {
       re.lastIndex = m.index + 1 + m[0].length;
     }
     return s;
+  }
+
+  /** s の p〜end を open と close で囲む。p が「｜親文字《読み》」の頭なら ｜ の前から囲み、
+   *  親文字の途中からなら、終わりを《読み》の前に置く（どちらも、ルビの中に片方だけ入らないように） */
+  function wrapRange(s, p, end, open, close) {
+    if (s[p - 1] === "｜") p--;
+    else if (/｜[^｜《》]*$/.test(s.slice(0, p))) {
+      const r = /《[^》]*》[《》\u0001\u0005\u0006]*/.exec(s.slice(p, end));
+      if (r && !s.slice(p + r.index + r[0].length, end).includes("《")) end = p + r.index;
+    }
+    return s.slice(0, p) + open + s.slice(p, end) + close + s.slice(end);
   }
 
   /** X［＃「X」に傍点］ の形を ［＃傍点］X［＃傍点終わり］ に直す（範囲の形にそろえて描くため） */
@@ -123,14 +138,16 @@ const AZ = (() => {
       if (p == null) continue;
       const open = `［＃${key}］`;
       const close = `［＃${closeKey(key)}］`;
-      s = s.slice(0, p) + open + s.slice(p, m.index) + close + s.slice(m.index + m[0].length);
+      s = wrapRange(s.slice(0, m.index), p, m.index, open, close) + s.slice(m.index + m[0].length);
       re.lastIndex = m.index + open.length + close.length;
     }
     return s;
   }
 
-  // 左のルビ・「ママ」などの注記（2026-11-17）。｜X《…》 の読みの頭に印を付けて、ルビとして描く
+  // 左のルビ・「ママ」などの注記（2026-11-17）。｜X《…》 の読みの頭に印を付けて、ルビとして描く。
+  // X にもうルビがあれば、その読みの後ろに並べる（｜X《右》《印＋左》）
   const RUBY_LEFT = "\u0005", RUBY_NOTE = "\u0006";
+  const SIDE = `(?:《[${RUBY_LEFT}${RUBY_NOTE}][^》]*》)*`; // 1つ目の読みの後ろに並べたもの
   /** X［＃「X」の左に「よみ」のルビ］・X［＃「X」に「ママ」の注記］・X［＃「X」の左に傍点］ を、描ける形に直す */
   function sideRefs(s) {
     const re = /［＃「([^」]+)」(の左に|に)(?:「([^」]*)」の(ルビ|注記)|([^「］]+))］/g;
@@ -150,7 +167,22 @@ const AZ = (() => {
       if (!vis.endsWith(target)) continue;
       const p = pos[vis.length - target.length];
       if (p == null) continue;
-      s = s.slice(0, p) + open + s.slice(p, m.index) + close + s.slice(m.index + all.length);
+      const head = s.slice(0, m.index);
+      const tail = s.slice(m.index + all.length);
+      if (reading == null) s = wrapRange(head, p, m.index, open, close) + tail;
+      else {
+        const q = pos[vis.length - 1] + 1; // X の終わり
+        const ruby = /^\u0001*(?:《[^》]*》)+/.exec(head.slice(q));
+        if (head.slice(p, q).includes("《")) continue; // X の途中にルビがある：注記のまま出す
+        if (ruby) {
+          // 親文字と X がちょうど同じときだけ並べる。違えば注記のまま出す
+          const whole = head[p - 1] === "｜" || (!/｜[^｜《》]*$/.test(head.slice(0, p)) && !new RegExp(`(?:${KANJI_SRC})$`).test(head.slice(0, p)));
+          if (!whole) continue;
+          const r = q + ruby[0].length;
+          open = "";
+          s = head.slice(0, r) + close + head.slice(r) + tail;
+        } else s = head.slice(0, p) + open + head.slice(p, q) + close + head.slice(q) + tail;
+      }
       re.lastIndex = m.index + open.length + close.length;
     }
     return s;
@@ -180,16 +212,15 @@ const AZ = (() => {
     const k = inner.indexOf(WARI_BREAK);
     if (k >= 0) return [inner.slice(0, k), inner.slice(k + WARI_BREAK.length).replaceAll(WARI_BREAK, "")];
     const { vis, pos } = visibleMap(inner);
-    const n = [...vis].length;
-    if (n < 2) return [inner, ""];
-    let cut = pos[Math.ceil(vis.length / 2)];
+    const cs = clusters(vis);
+    if (cs.length < 2) return [inner, ""];
+    let cut = pos[cs.slice(0, Math.ceil(cs.length / 2)).join("").length];
     // ルビの親文字の途中で折らない（親文字の漢字の始まりまで戻す）
-    const kanji = new RegExp(`^(?:${KANJI_SRC})$`);
-    const rest = inner.slice(cut);
-    if (/^(?:[\u4E00-\u9FFF\u3400-\u4DBF\uF900-\uFAFF々〆〇ヶ])*《/.test(rest)) {
-      while (cut > 0 && kanji.test(inner[cut - 1])) cut--;
+    const bar = /｜[^｜《》]*$/.exec(inner.slice(0, cut));
+    if (bar && /^[^｜《》]*《/.test(inner.slice(cut))) cut = bar.index;
+    else if (new RegExp(`^(?:${KANJI_SRC})*《`).test(inner.slice(cut))) {
+      cut = new RegExp(`(?:${KANJI_SRC})*$`).exec(inner.slice(0, cut)).index;
     }
-    if (inner[cut - 1] === "｜") cut--;
     return [inner.slice(0, cut), inner.slice(cut)];
   }
 
@@ -200,7 +231,7 @@ const AZ = (() => {
   }
 
   const TOKEN_RE = new RegExp(
-    `\u0002(\\d+)\u0003|(※［＃([^］]*)］)|(［＃([^］]*)］)|《《([^》]*)》》|｜([^｜《》]+)《([^》]*)》|((?:${KANJI_SRC})+)《([^》]*)》`,
+    `\u0002(\\d+)\u0003|(※［＃([^］]*)］)|(［＃([^］]*)］)|《《([^》]*)》》|(?:｜([^｜《》]+)|((?:${KANJI_SRC})+))《([^》]*)》((?:《[\u0005\u0006][^》]*》)*)`,
     "g"
   );
 
@@ -321,11 +352,11 @@ const AZ = (() => {
       });
       // ルビが片（行）をまたいでいるとき（｜親文字 と《読み》が別の行など。2026-11-18）は、ルビを前の片にまとめ、
       // 区切りはルビのあとへ移す（片ごとに描くので、またいだままだとルビにならない）
-      joined = joined.replace(new RegExp(`｜([^｜《》]*${SEP}[^｜《》]*)《([^》]*)》`, "g"), (m, b, r) => {
+      joined = joined.replace(new RegExp(`｜([^｜《》]*${SEP}[^｜《》]*)《([^》]*)》(${SIDE})`, "g"), (m, b, r, side) => {
         const n = (b + r).split(SEP).length - 1;
-        return `｜${b.replaceAll(SEP, "")}《${r.replaceAll(SEP, "")}》` + SEP.repeat(n);
+        return `｜${b.replaceAll(SEP, "")}《${r.replaceAll(SEP, "")}》${side}` + SEP.repeat(n);
       });
-      joined = joined.replace(new RegExp(`((?:${KANJI_SRC})+)${SEP}《([^》]*)》`, "g"), (m, b, r) => `${b}《${r}》${SEP}`);
+      joined = joined.replace(new RegExp(`((?:${KANJI_SRC})+)${SEP}《([^》]*)》(${SIDE})`, "g"), (m, b, r, side) => `${b}《${r}》${side}${SEP}`);
       const parts = joined.split(SEP);
       this.stack = [];
       return parts.map((t) => this.piece(t));
@@ -339,7 +370,7 @@ const AZ = (() => {
       while ((m = re.exec(t))) {
         out += esc(t.slice(last, m.index));
         last = m.index + m[0].length;
-        const [, wi, g, gBody, note, body, title, b1, r1, b2, r2] = m;
+        const [, wi, g, gBody, note, body, title, b1, b2, ruby, side] = m;
         if (wi != null) {
           out += wariHtml(this.waris?.[Number(wi)] ?? "");
         } else if (g) {
@@ -381,15 +412,26 @@ const AZ = (() => {
           out += esc("《" + title + "》");
         } else {
           const base = b1 ?? b2;
-          const ruby = r1 ?? r2;
-          if (DOT_RUBY.test(ruby)) out += `<span class="${DOT_CLASS[ruby[0]] || "em-sesame"}">${esc(base)}</span>`;
-          else {
+          // 親文字の中の注記・外字も描く（｜［＃傍点］漢字［＃傍点終わり］《かんじ》・｜※［＃…］《れつ》）
+          let h = esc(base);
+          if (base.includes("［＃")) {
+            const inner = new Renderer();
+            inner.waris = this.waris;
+            h = inner.piece(base);
+          }
+          // 読みが2つ以上（右と左など）なら、外側へ重ねる
+          for (const [, reading] of ("《" + ruby + "》" + side).matchAll(/《([^》]*)》/g)) {
+            if (DOT_RUBY.test(reading)) {
+              h = `<span class="${DOT_CLASS[reading[0]] || "em-sesame"}">${h}</span>`;
+              continue;
+            }
             // 印：RUBY_NOTE＝「ママ」などの注記（小さく灰色）、RUBY_LEFT＝左のルビ
-            let r = ruby, cls = "";
+            let r = reading, cls = "";
             if (r.startsWith(RUBY_NOTE)) (cls += " rnote"), (r = r.slice(1));
             if (r.startsWith(RUBY_LEFT)) (cls += " rleft"), (r = r.slice(1));
-            out += `<ruby${cls ? ` class="${cls.trim()}"` : ""}>${esc(base)}<rt>${esc(r)}</rt></ruby>`;
+            h = `<ruby${cls ? ` class="${cls.trim()}"` : ""}>${h}<rt>${esc(r)}</rt></ruby>`;
           }
+          out += h;
         }
       }
       out += esc(t.slice(last));

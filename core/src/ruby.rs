@@ -24,6 +24,11 @@ pub fn is_kanji(c: char) -> bool {
         | '\u{20000}'..='\u{2FFFF}' | '々' | '〆' | '〇' | 'ヶ')
 }
 
+/// 異体字セレクタ（IVS など）。漢字のすぐ後ろに付いて、その漢字の一部になる
+pub fn is_variation(c: char) -> bool {
+    matches!(c, '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}')
+}
+
 fn is_kana(c: char) -> bool {
     matches!(c, '\u{3041}'..='\u{309F}' | '\u{30A0}'..='\u{30FF}') // ー・ も含む
 }
@@ -94,7 +99,7 @@ fn base_range(text: &[char], line_box: &[i32; 4], y0: i32, y1: i32) -> Option<(u
 
 /// 青空文庫形式の注記。前の文字が漢字なら区切りの ｜ を付ける
 pub fn notation(prev: Option<char>, base: &str, ruby: &str) -> String {
-    let need_bar = prev.map_or(false, is_kanji) || !base.chars().all(is_kanji);
+    let need_bar = prev.map_or(false, |c| is_kanji(c) || is_variation(c)) || !base.chars().all(is_kanji);
     format!("{}{}《{}》", if need_bar { "｜" } else { "" }, base, ruby)
 }
 
@@ -236,6 +241,7 @@ mod tests {
 
     #[test]
     fn notation_bar() {
+        assert_eq!(notation(Some('\u{E0100}'), "城", "じょう"), "｜城《じょう》"); // 前の漢字が異体字つき
         assert_eq!(notation(Some('る'), "夥", "おびただ"), "夥《おびただ》");
         assert_eq!(notation(Some('死'), "体", "からだ"), "｜体《からだ》");
         assert_eq!(notation(None, "ABC", "えーびーしー"), "｜ABC《えーびーしー》");
