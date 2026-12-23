@@ -7,16 +7,9 @@ use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 
-/// pdf_pages.py を置く場所（アプリに埋め込んだものを書き出す）
+/// pdf_pages.py（アプリに埋め込んだものを書き出す）
 fn script_path() -> Result<PathBuf, String> {
-    let dir = crate::settings::app_support();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let p = dir.join("pdf_pages.py");
-    let body = include_str!("../../scripts/pdf_pages.py");
-    if std::fs::read_to_string(&p).ok().as_deref() != Some(body) {
-        std::fs::write(&p, body).map_err(|e| format!("pdf_pages.py を書き出せません：{e}"))?;
-    }
-    Ok(p)
+    crate::settings::write_script("pdf_pages.py", include_str!("../../scripts/pdf_pages.py"))
 }
 
 /// 画像を書き出すフォルダ：PDF と同じ場所の「PDF の名前」（拡張子を除く）

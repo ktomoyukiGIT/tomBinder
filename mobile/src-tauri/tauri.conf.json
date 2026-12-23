@@ -5,8 +5,8 @@
   "identifier": "jp.tomoyuki.tombinder.mobile",
   "build": {
     "frontendDist": "../ui",
-    "beforeDevCommand": "cd \"$(git rev-parse --show-toplevel)\" && cp ui/aozora.js ui/conflict.js ui/annot_core.js ui/lines.js ui/aozora.css mobile/ui/",
-    "beforeBuildCommand": "cd \"$(git rev-parse --show-toplevel)\" && cp ui/aozora.js ui/conflict.js ui/annot_core.js ui/lines.js ui/aozora.css mobile/ui/"
+    "beforeDevCommand": "cd \"$(git rev-parse --show-toplevel)\" && cp ui/aozora.js ui/conflict.js ui/annot_core.js ui/lines.js ui/common.js ui/frames_core.js ui/aozora.css mobile/ui/",
+    "beforeBuildCommand": "cd \"$(git rev-parse --show-toplevel)\" && cp ui/aozora.js ui/conflict.js ui/annot_core.js ui/lines.js ui/common.js ui/frames_core.js ui/aozora.css mobile/ui/"
   },
   "app": {
     "withGlobalTauri": true,

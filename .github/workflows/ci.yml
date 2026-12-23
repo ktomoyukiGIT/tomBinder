@@ -47,7 +47,7 @@ jobs:
 
       # ui/ が元の共有ファイルを mobile/ui/ へ写す（mobile の tauri.conf.json の beforeBuildCommand と同じ）
       - name: 共有の画面ファイルを mobile/ui へ写す
-        run: cp ui/aozora.js ui/conflict.js ui/annot_core.js ui/lines.js ui/aozora.css mobile/ui/
+        run: cp ui/aozora.js ui/conflict.js ui/annot_core.js ui/lines.js ui/common.js ui/frames_core.js ui/aozora.css mobile/ui/
 
       - name: 画面の JS・CSS を確かめる
         run: node scripts/check_ui.mjs

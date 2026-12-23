@@ -20,13 +20,6 @@ function setTateSize(v) {
   } catch (_) {}
 }
 
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-}
-
 function pageState(pi) {
   const p = BOOK.pages[pi];
   return p ? (p.status === "確認済み" ? "done" : p.ready ? "todo" : "none") : "none";

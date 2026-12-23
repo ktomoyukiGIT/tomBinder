@@ -19,3 +19,7 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
+# 画面（JavaScript）から呼ぶ MainActivity の Bridge（window.TBAndroid）を、リリース版で消さない
+-keepclassmembers class jp.tomoyuki.tombinder.mobile.** {
+    @android.webkit.JavascriptInterface <methods>;
+}

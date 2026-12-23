@@ -1,6 +1,7 @@
-// 画面で共有する JavaScript（ui/aozora.js・annot_core.js・lines.js）の動きを確かめる。Node だけで動く。
+// 画面で共有する JavaScript（ui/aozora.js・annot_core.js・lines.js・common.js・frames_core.js）の動きを確かめる。Node だけで動く。
 //   node scripts/test_ui.mjs
-// 見ること：注記が選んだ位置だけに入るか、プレビューで本文・読みが消えたり重なったりしないか。
+// 見ること：注記が選んだ位置だけに入るか、プレビューで本文・読みが消えたり重なったりしないか、
+// 保存と枠の操作で、行の対応（src・base）が正しく送られるか。
 // 文法や名前の重なりは check_ui.mjs、見た目（位置・大きさ）はここでは見ない。文はどれも作り物。
 
 import { test } from "node:test";
@@ -176,4 +177,124 @@ test("知らない注記・閉じていない記号・《《括弧》》・外�
 test("入力欄の色分けは、文字の並びを変えない", () => {
   const t = `｜葛${IVS}城《かつらぎ》※［＃「てへん＋劣」、U+6318］［＃傍点］𠮷［＃傍点終わり］《《括弧》》［＃閉じない`;
   assert.equal(AZ.highlight(t).replace(/<[^>]*>/g, ""), t);
+});
+
+// ───────── 保存と枠の操作（common.js・frames_core.js） ─────────
+
+/** 画面の代わり：3行のページを開いた状態。save_page に送られたものを saved に残す */
+function editor({ failSave = false } = {}) {
+  const line = (n, x) => ({ box: [x, 0, 20, 100], ocr: n, text: n, conf: 0.99, role: "本文", indent: false, joins: true, _o: 0, _was: [x, 0, 20, 100] });
+  const lines = [line("一", 80), line("二", 50), line("三", 20)];
+  lines.forEach((l, k) => (l._o = k));
+  const saved = [];
+  const said = [];
+  const state = { failSave };
+  const code = ["lines.js", "common.js", "frames_core.js"].map((f) => readFileSync(new URL(`../ui/${f}`, import.meta.url), "utf8")).join("\n;\n");
+  const invoke = async (cmd, a) => {
+    a = JSON.parse(JSON.stringify(a));
+    if (cmd === "save_page") {
+      if (state.failSave) throw "書けない";
+      saved.push(a.edit);
+      return { id: a.id };
+    }
+    // frame_op：core/src/frames.rs の代わり（形だけ）
+    const nl = (t) => ({ ...line(t, 0), box: a.op.box || [0, 0, 9, 9], joins: null, _o: undefined, _was: undefined });
+    return a.op.op === "add" ? { at: 1, lines: [nl("")] } : a.op.op === "split" ? { lines: [nl("前"), nl("後")] } : { lines: [nl("まとめ")] };
+  };
+  const ED = { idx: 0, sel: 0, anchor: null, dirty: false, saving: null, size: [100, 100], page: { status: "未確認", continues: false, lines, marks: [{ box: [1, 1, 9, 9], role: "柱" }, { box: [1, 1, 9, 9], role: "ノンブル" }] } };
+  const env = {
+    ED, invoke, clearTimeout, setTimeout,
+    FR: { undo: [], busy: false },
+    currentBook: () => ({ dir: "/本", pages: [{ id: "0001" }] }),
+    updatePageSummary() {}, setSaveState() {}, saveFailed: (e) => said.push("保存" + e),
+    frameBusy() {}, frameReady() {}, frameUndone: () => said.push("取り消し"), frameFailed: (e) => said.push(String(e)),
+    frameReload: async (sel) => void (ED.sel = sel),
+    frameMark: (l) => ((l._base = true), l),
+    frameTextAt: () => null,
+    frameDone: (r, read) => said.push([r.msg, [...read]]),
+  };
+  const f = runInNewContext(`${code}\n;({ flushSave, frameAdd, frameSplit, frameMerge, frameDelete, frameFromMark, frameSetBox, frameUndo, frameDragBox, frameClip, frameCaretAt })`, env);
+  return { ...f, ED, FR: env.FR, saved, said, state, srcs: () => saved.at(-1).lines.map((l) => l.src) };
+}
+
+test("枠を足す・分ける・まとめる・消す：ファイルの行との対応を保って保存する", async () => {
+  let e = editor();
+  await e.frameAdd([40.4, 0, 9.6, 50]);
+  assert.deepEqual(e.srcs(), [0, null, 1, 2]);
+  assert.deepEqual(e.saved.at(-1).lines[1].base.box, [40, 0, 10, 50]);
+  assert.equal(e.saved.at(-1).lines[0].joins, null, "前の行のつながりは判定し直す");
+  assert.deepEqual(e.said, [["2行目に足しました。", [1]]]);
+
+  e = editor();
+  await e.frameSplit(1, "x", 60);
+  assert.deepEqual(e.srcs(), [0, 1, null, 2]);
+  assert.deepEqual(e.said.at(-1)[1], [1, 2]);
+
+  e = editor();
+  Object.assign(e.ED, { sel: 1, anchor: 0 });
+  await e.frameMerge();
+  assert.deepEqual(e.srcs(), [0, 2]);
+
+  e = editor();
+  e.ED.sel = 2;
+  await e.frameDelete();
+  assert.deepEqual(e.srcs(), [0, 1]);
+  assert.equal(e.ED.sel, 1);
+});
+
+test("読まない領域を行にすると、同じ位置の領域もまとめて除く", async () => {
+  const e = editor();
+  await e.frameFromMark(0);
+  assert.equal(e.saved.at(-1).marks.length, 0);
+  assert.deepEqual(e.srcs(), [0, null, 1, 2]);
+});
+
+test("枠の操作の取り消しで、行と領域が元に戻る", async () => {
+  const e = editor();
+  await e.frameDelete();
+  await e.frameUndo();
+  assert.deepEqual(e.saved.at(-1).lines.map((l) => l.text), ["一", "二", "三"]);
+  assert.equal(e.saved.at(-1).marks.length, 2);
+  assert.equal(e.FR.undo.length, 0);
+  assert.equal(e.FR.busy, false);
+});
+
+test("保存できないときは、直した内容を「未保存」のまま持ち、枠の操作もしない", async () => {
+  const e = editor({ failSave: true });
+  e.ED.page.lines[0].text = "直した";
+  e.ED.dirty = true;
+  assert.equal(await e.flushSave(), false);
+  assert.equal(e.ED.dirty, true);
+  await e.frameDelete();
+  assert.equal(e.ED.page.lines.length, 3);
+  e.state.failSave = false;
+  assert.equal(await e.flushSave(), true);
+  assert.equal(e.saved.at(-1).lines[0].text, "直した");
+  assert.equal(e.ED.dirty, false);
+});
+
+test("枠の座標：ドラッグ・画像の外・小さすぎる枠・分ける文字の位置", () => {
+  const e = editor();
+  const d = (kind, h) => ({ kind, h, p0: [10, 10], orig: [10, 10, 20, 40] });
+  assert.deepEqual([...e.frameDragBox(d("draw"), [4, 30])], [4, 10, 6, 20]);
+  assert.deepEqual([...e.frameDragBox(d("move"), [15, 7])], [15, 7, 20, 40]);
+  assert.deepEqual([...e.frameDragBox(d("resize", "se"), [15, 20])], [10, 10, 25, 50]);
+  assert.deepEqual([...e.frameDragBox(d("resize", "w"), [90, 10])], [24, 10, 6, 40]);
+  assert.deepEqual([...e.frameClip([-5, 90, 20, 40], [100, 100])], [0, 90, 15, 10]);
+  assert.equal(e.frameClip([97, 0, 50, 50], [100, 100]), null);
+  assert.equal(e.frameCaretAt("𠮷野家", 2), 1);
+  assert.equal(e.frameCaretAt("𠮷野家", 4), null);
+});
+
+test("パ行・バ行の拡大：注記・ルビを数えずに、その字のまわりを切り抜く", () => {
+  const { pbPlace } = runInNewContext(`${readFileSync(new URL("../ui/common.js", import.meta.url), "utf8")}\n;({ pbPlace })`);
+  const at = (text, box) => {
+    const p = pbPlace({ text, box, start: Array.from(text).indexOf("ポ") });
+    return [...p.box, p.em].map((n) => Math.round(n));
+  };
+  // 縦書き：1字20px、4字目の中心は y=170
+  assert.deepEqual(at("あのロポットと", [900, 100, 20, 140]), [896, 150, 28, 40, 20]);
+  assert.deepEqual(at("｜𠮷《よし》［＃傍点］のロポットと", [900, 100, 20, 140]), [896, 150, 28, 40, 20]);
+  // 横書き
+  assert.deepEqual(at("あのロポットと", [100, 900, 140, 20]), [150, 896, 40, 28, 20]);
 });

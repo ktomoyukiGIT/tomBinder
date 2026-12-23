@@ -32,16 +32,9 @@ struct Output {
     results: Vec<LineResult>,
 }
 
-/// read_lines.py を置く場所（アプリに埋め込んだものを書き出す）
+/// read_lines.py（アプリに埋め込んだものを書き出す）
 fn script_path() -> Result<PathBuf, String> {
-    let dir = crate::settings::app_support();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let p = dir.join("read_lines.py");
-    let body = include_str!("../../scripts/read_lines.py");
-    if std::fs::read_to_string(&p).ok().as_deref() != Some(body) {
-        std::fs::write(&p, body).map_err(|e| format!("read_lines.py を書き出せません：{e}"))?;
-    }
-    Ok(p)
+    crate::settings::write_ndl_script("read_lines.py", include_str!("../../scripts/read_lines.py"))
 }
 
 /// 入力の JSON（画像のパスと行の枠）

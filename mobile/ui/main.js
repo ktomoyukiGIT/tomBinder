@@ -6,12 +6,6 @@ const { invoke } = window.__TAURI__.core;
 const $ = (id) => document.getElementById(id);
 const IS_ANDROID = /Android/.test(navigator.userAgent);
 
-/** 本の画像のURL（kind は "full"（長辺2000px）か "thumb"） */
-function imageUrl(path, kind = "full") {
-  const base = /Android|Windows/.test(navigator.userAgent) ? "http://tbimg.localhost/" : "tbimg://localhost/";
-  return base + kind + "/" + encodeURIComponent(path);
-}
-
 function esc(s) {
   return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 }
@@ -381,6 +375,10 @@ $("fd-choose").onclick = async () => {
 // ───────── ページ一覧 ─────────
 
 let BOOK = null; // open_book の結果
+/** 開いている本（common.js・frames_core.js から） */
+function currentBook() {
+  return BOOK;
+}
 let FILTER = "all";
 try {
   FILTER = localStorage.getItem("tbm-filter") || "all";

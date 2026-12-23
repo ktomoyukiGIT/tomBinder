@@ -23,10 +23,6 @@ restoreHooks.search = () => {
   if (SR.query) srFind(SR.query);
 };
 
-function srEsc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-}
-
 async function srFind(q) {
   if (SR.busy || !BOOK) return;
   q =

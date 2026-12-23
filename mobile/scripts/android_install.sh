@@ -2,14 +2,21 @@
 # tomBinder Android 版：画面ごとアプリに入れてビルドし、USB でつないだスマホに入れる。
 # 開発モード（cargo tauri android dev）と違い、Mac とスマホが同じネットワークになくても動く。
 #   cd ~/Documents/GitHub/tomBinder && bash mobile/scripts/android_install.sh
+# ふだんはリリース版（小さくて速い）。不具合を調べるときだけ --debug を付けるとデバッグ版になる
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT/mobile/src-tauri"
 
-echo "== ビルド（arm64、デバッグ版）"
-cargo tauri android build --debug --apk --target aarch64
+KIND=release
+FLAGS=()
+if [ "${1:-}" = "--debug" ]; then
+  KIND=debug
+  FLAGS=(--debug)
+fi
+echo "== ビルド（arm64、${KIND}）"
+cargo tauri android build ${FLAGS[@]+"${FLAGS[@]}"} --apk --target aarch64
 
-APK="$(find gen/android/app/build/outputs/apk -name '*.apk' -path '*debug*' -print0 | xargs -0 ls -t | head -1)"
+APK="$(find gen/android/app/build/outputs/apk -name '*.apk' -path "*/$KIND/*" -print0 | xargs -0 ls -t | head -1)"
 if [ -z "$APK" ]; then
   echo "APK が見つかりません" >&2
   exit 1

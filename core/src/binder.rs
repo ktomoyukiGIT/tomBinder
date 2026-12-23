@@ -493,7 +493,12 @@ pub fn page_preview(dir: &Path, index: usize, edit: crate::library::PageEdit) ->
     let mut stack: Vec<String> = Vec::new();
     let start_page = pages.first().map_or(index, |p| p.0);
     for e in &entries[..start_page] {
-        if let Ok(p) = crate::library::read_page(&book, &e.id) {
+        // 範囲の注記のないページは、中身を組み立てずに飛ばす（本の後ろのページほど、読むページが多いため）
+        let raw = std::fs::read_to_string(book.pages_dir().join(format!("{}.json", e.id))).unwrap_or_default();
+        if !raw.contains("［＃ここ") {
+            continue;
+        }
+        if let Ok(p) = serde_json::from_str::<Page>(&raw) {
             for l in p.lines.iter().filter(|l| !crate::convert::is_skipped_role(&l.role)) {
                 carry_ranges(&l.text, &mut stack);
             }

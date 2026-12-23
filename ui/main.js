@@ -61,11 +61,6 @@ $("nav-ocr").onclick = () => showView("ocr");
 // 本棚ボタン（shelf.js が上書きして、本棚を読み直す）
 $("nav-shelf").onclick = () => showView("shelf");
 
-/** 本の画像のURL（kind は "full" か "thumb"） */
-function imageUrl(path, kind = "full") {
-  const base = navigator.userAgent.includes("Windows") ? "http://tbimg.localhost/" : "tbimg://localhost/";
-  return base + kind + "/" + encodeURIComponent(path);
-}
 // ───────── 本棚・ページ一覧・一括OCRの拡大縮小（⌘＋／⌘−／⌘0。対照編集と通し読みはそれぞれの大きさ） ─────────
 let UIZ = 1;
 try {

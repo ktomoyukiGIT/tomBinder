@@ -31,4 +31,24 @@ PKG="$(grep -m1 '^package ' "$ACT")"
 { echo "$PKG"; echo; cat "$ROOT/mobile/android/MainActivity.kt"; } > "$ACT"
 echo "== 置き換え：$ACT"
 
+# 3. リリース版を、デバッグ版と同じ鍵で署名する（自分のスマホに直接入れるため）
+GRADLE="gen/android/app/build.gradle.kts"
+if ! grep -q 'signingConfigs.getByName("debug")' "$GRADLE"; then
+  perl -0pi -e 's#(getByName\("release"\) \{\n)#$1            signingConfig = signingConfigs.getByName("debug")\n#' "$GRADLE"
+  echo "== リリース版の署名：$GRADLE"
+fi
+
+# 4. 画面（JavaScript）から呼ぶ MainActivity の Bridge を、リリース版で消さない
+RULES="gen/android/app/proguard-rules.pro"
+if ! grep -q 'android.webkit.JavascriptInterface' "$RULES"; then
+  cat >> "$RULES" <<'PRO'
+
+# 画面（JavaScript）から呼ぶ MainActivity の Bridge（window.TBAndroid）を、リリース版で消さない
+-keepclassmembers class jp.tomoyuki.tombinder.mobile.** {
+    @android.webkit.JavascriptInterface <methods>;
+}
+PRO
+  echo "== 規則を追加：$RULES"
+fi
+
 echo "できました。スマホをつないで： cd mobile/src-tauri && cargo tauri android dev"

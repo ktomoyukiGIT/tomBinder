@@ -1,36 +1,17 @@
 //! 画像の配信（tbimg://localhost/full/… ・ /thumb/…）。縮小は、Mac は sips、Windows・Linux は image クレート
-//! （Android 版の mobile/src-tauri/src/images.rs と同じやり方。JPEG2000 は image クレートで読めないので、Windows・Linux では出せない）
+//! （Android 版と共通の core/src/images.rs。JPEG2000 は image クレートで読めないので、Windows・Linux では出せない）
 
 use std::path::{Path, PathBuf};
+use tombinder_core::images::{ext_of, percent_decode, Slots, THUMB_PX};
 use tombinder_core::project::IMAGE_EXTS;
 
-
-fn percent_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 2 < b.len() {
-            let hex = std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("");
-            if let Ok(v) = u8::from_str_radix(hex, 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 fn mime(path: &Path) -> &'static str {
-    match path.extension().map(|e| e.to_string_lossy().to_lowercase()).as_deref() {
-        Some("png") => "image/png",
-        Some("webp") => "image/webp",
-        Some("bmp") => "image/bmp",
-        Some("tif") | Some("tiff") => "image/tiff",
-        Some("jp2") => "image/jp2",
+    match ext_of(path).as_str() {
+        "png" => "image/png",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "tif" | "tiff" => "image/tiff",
+        "jp2" => "image/jp2",
         _ => "image/jpeg",
     }
 }
@@ -60,8 +41,7 @@ fn cached_jpeg(src: &Path, max_px: Option<u32>) -> Option<PathBuf> {
     if fresh(&dst) {
         return Some(dst);
     }
-    // 一覧を開くと一度にたくさん頼まれるので、縮小は同時に4つまで
-    let _slot = Slot::take();
+    let _slot = SLOTS.take();
     if fresh(&dst) {
         return Some(dst);
     }
@@ -96,102 +76,14 @@ fn make_jpeg(src: &Path, dst: &Path, max_px: Option<u32>) -> bool {
     jpeg_by_image(src, dst, max_px).is_ok()
 }
 
-/// image クレートで JPEG にする（Windows・Linux）。書きかけを読まないよう、一時ファイルに書いてから置き換える
+/// image クレートで JPEG にする（Windows・Linux）
 #[cfg(any(not(target_os = "macos"), test))]
 fn jpeg_by_image(src: &Path, dst: &Path, max_px: Option<u32>) -> Result<(), String> {
-    use image::DynamicImage;
-    let img = decode(src, max_px)?;
-    let img = match max_px {
-        Some(px) if img.width().max(img.height()) > px => img.thumbnail(px, px),
-        _ => img,
-    };
-    let img = match img {
-        DynamicImage::ImageLuma8(_) | DynamicImage::ImageRgb8(_) => img,
-        DynamicImage::ImageLumaA8(_) | DynamicImage::ImageLuma16(_) | DynamicImage::ImageLumaA16(_) => {
-            DynamicImage::ImageLuma8(img.to_luma8())
-        }
-        other => DynamicImage::ImageRgb8(other.to_rgb8()),
-    };
-    let mut buf = Vec::new();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, 75)
-        .encode_image(&img)
-        .map_err(|e| e.to_string())?;
-    let tmp = dst.with_extension(format!("tmp{}", std::process::id()));
-    std::fs::write(&tmp, &buf).map_err(|e| e.to_string())?;
-    std::fs::rename(&tmp, dst).map_err(|e| {
-        let _ = std::fs::remove_file(&tmp);
-        e.to_string()
-    })
+    tombinder_core::images::save_jpeg(dst, &tombinder_core::images::to_jpeg(src, max_px, 75)?)
 }
 
-/// 画像を読む。JPEG は長辺が px 以上になる範囲で縮小して読む（大きな画像でもメモリと時間を抑える。
-/// mobile/src-tauri/src/images.rs の decode と同じ）
-#[cfg(any(not(target_os = "macos"), test))]
-fn decode(src: &Path, px: Option<u32>) -> Result<image::DynamicImage, String> {
-    use image::DynamicImage;
-    let ext = src.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    if !matches!(ext.as_str(), "jpg" | "jpeg") {
-        return image::open(src).map_err(|e| e.to_string());
-    }
-    let f = std::fs::File::open(src).map_err(|e| e.to_string())?;
-    let mut dec = jpeg_decoder::Decoder::new(std::io::BufReader::new(f));
-    dec.read_info().map_err(|e| e.to_string())?;
-    let info = dec.info().ok_or("JPEG の情報がありません")?;
-    let (w, h) = (info.width as u32, info.height as u32);
-    if let Some(px) = px.filter(|&px| w.max(h) > px) {
-        let s = px as f32 / w.max(h) as f32;
-        let rw = ((w as f32 * s).ceil() as u32).clamp(1, u16::MAX as u32) as u16;
-        let rh = ((h as f32 * s).ceil() as u32).clamp(1, u16::MAX as u32) as u16;
-        dec.scale(rw, rh).map_err(|e| e.to_string())?;
-    }
-    let pixels = dec.decode().map_err(|e| e.to_string())?;
-    let info = dec.info().ok_or("JPEG の情報がありません")?;
-    let (w, h) = (info.width as u32, info.height as u32);
-    use jpeg_decoder::PixelFormat::*;
-    let img = match info.pixel_format {
-        L8 => image::GrayImage::from_raw(w, h, pixels).map(DynamicImage::ImageLuma8),
-        L16 => {
-            let v: Vec<u8> = pixels.chunks_exact(2).map(|c| c[0]).collect();
-            image::GrayImage::from_raw(w, h, v).map(DynamicImage::ImageLuma8)
-        }
-        RGB24 => image::RgbImage::from_raw(w, h, pixels).map(DynamicImage::ImageRgb8),
-        CMYK32 => {
-            // Adobe の CMYK JPEG は反転して入っていることが多い。おおよその色で足りる
-            let v: Vec<u8> = pixels
-                .chunks_exact(4)
-                .flat_map(|c| {
-                    let k = c[3] as u32;
-                    [(c[0] as u32 * k / 255) as u8, (c[1] as u32 * k / 255) as u8, (c[2] as u32 * k / 255) as u8]
-                })
-                .collect();
-            image::RgbImage::from_raw(w, h, v).map(DynamicImage::ImageRgb8)
-        }
-    };
-    img.ok_or_else(|| "JPEG を読めません".to_string())
-}
-
-pub const THUMB_PX: u32 = 360;
-
-static SLOTS: (std::sync::Mutex<usize>, std::sync::Condvar) = (std::sync::Mutex::new(0), std::sync::Condvar::new());
-const SLOTS_MAX: usize = 4;
-
-struct Slot;
-impl Slot {
-    fn take() -> Slot {
-        let mut n = SLOTS.0.lock().unwrap();
-        while *n >= SLOTS_MAX {
-            n = SLOTS.1.wait(n).unwrap();
-        }
-        *n += 1;
-        Slot
-    }
-}
-impl Drop for Slot {
-    fn drop(&mut self) {
-        *SLOTS.0.lock().unwrap() -= 1;
-        SLOTS.1.notify_one();
-    }
-}
+/// 一度に縮める枚数
+static SLOTS: Slots = Slots::new(4);
 
 /// URL のパス部分（"/thumb/%2FUsers%2F…%2F0001.jpg"）から返す画像を決める。
 /// 返すのは本の画像だけ：対象フォルダの中に本（_tomBinder/project.json）がある画像（段階7）と、
@@ -201,10 +93,7 @@ pub fn serve_image(roots: &[PathBuf], url_path: &str) -> Result<(Vec<u8>, &'stat
     let rest = url_path.trim_start_matches('/');
     let (kind, enc) = rest.split_once('/').ok_or((400, "bad path".to_string()))?;
     let path = PathBuf::from(percent_decode(enc));
-    let ext_ok = path
-        .extension()
-        .map(|e| IMAGE_EXTS.contains(&e.to_string_lossy().to_lowercase().as_str()))
-        .unwrap_or(false);
+    let ext_ok = IMAGE_EXTS.contains(&ext_of(&path).as_str());
     let in_images = path.parent().and_then(|p| p.file_name()).map_or(false, |n| n == "images");
     let canon = path.canonicalize().map_err(|_| (404, "not found".to_string()))?;
     let allowed = roots
@@ -216,7 +105,7 @@ pub fn serve_image(roots: &[PathBuf], url_path: &str) -> Result<(Vec<u8>, &'stat
     if !ext_ok || !(inplace || (in_images && allowed)) {
         return Err((403, "forbidden".into()));
     }
-    let ext = canon.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let ext = ext_of(&canon);
     let file = match kind {
         "thumb" => cached_jpeg(&canon, Some(THUMB_PX)).unwrap_or_else(|| canon.clone()),
         "full" if matches!(ext.as_str(), "tif" | "tiff" | "jp2" | "bmp") => {
@@ -232,13 +121,6 @@ pub fn serve_image(roots: &[PathBuf], url_path: &str) -> Result<(Vec<u8>, &'stat
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn decode() {
-        assert_eq!(percent_decode("%2FUsers%2F%E6%9C%AC%2Fa.jpg"), "/Users/本/a.jpg");
-        assert_eq!(percent_decode("a%2"), "a%2");
-        assert_eq!(percent_decode("100%"), "100%");
-    }
 
     /// Windows・Linux の縮小（image クレート）：JPEG・PNG・TIFF を長辺 THUMB_PX の JPEG にする
     #[test]
@@ -262,5 +144,4 @@ mod tests {
         }
         let _ = std::fs::remove_dir_all(&tmp);
     }
-
 }

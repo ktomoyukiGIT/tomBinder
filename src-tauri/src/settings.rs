@@ -86,6 +86,23 @@ impl Default for Settings {
     }
 }
 
+/// アプリに埋め込んだ Python のスクリプトを、データの場所に書き出す（同じ中身ならそのまま）
+pub fn write_script(name: &str, body: &str) -> Result<PathBuf, String> {
+    let dir = app_support();
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let p = dir.join(name);
+    if std::fs::read_to_string(&p).ok().as_deref() != Some(body) {
+        std::fs::write(&p, body).map_err(|e| format!("{name} を書き出せません：{e}"))?;
+    }
+    Ok(p)
+}
+
+/// 文字認識モデルを使うスクリプト。モデルを用意する ndl_models.py（共有）も隣に書き出す
+pub fn write_ndl_script(name: &str, body: &str) -> Result<PathBuf, String> {
+    write_script("ndl_models.py", include_str!("../../scripts/ndl_models.py"))?;
+    write_script(name, body)
+}
+
 /// NDLOCR-Lite の Python を呼ぶコマンド（作業フォルダは src。利用者の ~/.local の
 /// ライブラリが混ざらないようにし、出力は UTF-8・行ごとに流す）
 pub fn python_command(s: &Settings) -> Command {
@@ -93,7 +110,9 @@ pub fn python_command(s: &Settings) -> Command {
     c.current_dir(&s.ndlocr_src)
         .env("PYTHONNOUSERSITE", "1")
         .env("PYTHONIOENCODING", "utf-8")
-        .env("PYTHONUNBUFFERED", "1");
+        .env("PYTHONUNBUFFERED", "1")
+        // onnxruntime が組み替えたモデルの置き場所（ndl_models.py。約110MB。消しても作り直される）
+        .env("TB_MODEL_CACHE", app_support().join("model-cache"));
     hide_console(&mut c);
     c
 }

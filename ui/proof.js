@@ -235,8 +235,9 @@ function pfRow(h, k) {
   return row;
 }
 
-/** 切り抜き。崩れたページはページ全体を小さく */
+/** 切り抜き。崩れたページはページ全体を小さく、パ行・バ行は字を大きく並べる */
 function pfCrop(h) {
+  if (h.kind === "pb") return pbCompare(h, PF.obs);
   if (h.kind !== "broken") return srCrop(h, PF.obs);
   const d = document.createElement("div");
   d.className = "pf-page";

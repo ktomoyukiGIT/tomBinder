@@ -26,22 +26,22 @@
 ## 構成
 - `core/`（tombinder-core）：中心部。Mac 版と Android 版で共有（変換・結合と書き出し・保存・枠・検索と規則・校正・画像で調べた結果・ルビ・食い違い）
 - `src-tauri/`：Mac 版（OCR・行の読み直し・ルビの読み取り・校正の「画像で調べる」は Python の NDLOCR-Lite を呼ぶ）
-- `ui/`：Mac 版の画面（素の JavaScript）。対照編集は `editor.js` と `ed_*.js`（役割ごと。並びは editor.js の先頭に）。`aozora.js` は青空文庫形式の注記の描画（プレビュー・通し読み）、`annot_core.js` は注記の入れ方、`lines.js` は行のつながり・ルビ・数行の選択の決まり、`aozora.css` は注記の見た目（どれも Android 版と共有）。`trail.js` は校正・検索の一覧から行った先の帯
+- `ui/`：Mac 版の画面（素の JavaScript）。対照編集は `editor.js` と `ed_*.js`（役割ごと。並びは editor.js の先頭に）。`aozora.js` は青空文庫形式の注記の描画（プレビュー・通し読み）、`annot_core.js` は注記の入れ方、`lines.js` は行のつながり・ルビ・数行の選択の決まり、`common.js` はページの保存と小さな道具、`frames_core.js` は枠の操作、`aozora.css` は注記の見た目（どれも Android 版と共有）。`trail.js` は校正・検索の一覧から行った先の帯
 - `mobile/`：Android 版。`mobile/src-tauri`（Rust）と `mobile/ui`（画面）
-- `scripts/`：read_lines.py・read_ruby.py・check_image.py（アプリに埋め込む）、エンジンの準備、check_ui.mjs（画面の確認）、test_ui.mjs（共有の JS の動きの試験）、make_sample_book.py（マニュアルの写真用の試しの本）、make_manual.py（マニュアルの HTML・PDF）、make_icons.sh（アイコンを src-tauri/icons/src/ の SVG から作り直す）
+- `scripts/`：read_lines.py・read_ruby.py・check_image.py と、共有の ndl_models.py（アプリに埋め込む）、エンジンの準備、check_ui.mjs（画面の確認）、test_ui.mjs（共有の JS の動きの試験）、make_sample_book.py（マニュアルの写真用の試しの本）、make_manual.py（マニュアルの HTML・PDF）、make_icons.sh（アイコンを src-tauri/icons/src/ の SVG から作り直す）
 - `samples/`・`検証/`：試しの画像と OCR の結果（git には入れない）
 
 ## 確かめ方
 ```
-cd core && cargo test              # 70件＋受け渡しの見本2件（core/tests/handoff）
-cd src-tauri && cargo test         # 9件
-cd mobile/src-tauri && cargo test  # 3件
+cd core && cargo test              # 72件＋受け渡しの見本2件（core/tests/handoff）
+cd src-tauri && cargo test         # 8件
+cd mobile/src-tauri && cargo test  # 2件
 node scripts/check_ui.mjs          # 画面の JS・CSS：文法・読み込み・名前の重なり・写し
-node scripts/test_ui.mjs           # 共有の JS の動き：注記の位置、プレビューで本文・読みが残るか（15件）
+node scripts/test_ui.mjs           # 共有の JS の動き：注記の位置、プレビューで本文・読みが残るか、保存と枠の操作、校正の字の拡大（21件）
 cd src-tauri && cargo tauri dev    # Mac 版を動かす
 ```
 - GitHub Actions（.github/workflows）：test は push のたびに Linux・Windows で上の3か所のテストと check_ui.mjs・test_ui.mjs（手で動かすと macOS も）。engine（手動）は Windows・Linux 用のエンジンパックを作って、それぞれの OS で入れて動かす。build（手動・v のタグ）は Windows・Linux のアプリを作って成果物に残す。利用者の手元は Intel Mac と Android だけなので、Windows・Linux はここで確かめる。OS で分ける所は cfg で分け、Mac の動きは変えない
-- Android の実機へは `bash mobile/scripts/android_install.sh`。`ui/aozora.js`・`ui/conflict.js`・`ui/annot_core.js`・`ui/lines.js`・`ui/aozora.css` は ui/ が元で、ビルドの前に mobile/ui/ へ自動で写る（mobile の tauri.conf.json の beforeDevCommand・beforeBuildCommand）。mobile/ui の写しは .gitignore 済みで git に入れない（直すのは ui/ の側だけ）
+- Android の実機へは `bash mobile/scripts/android_install.sh`（リリース版。`--debug` でデバッグ版）。`ui/aozora.js`・`ui/conflict.js`・`ui/annot_core.js`・`ui/lines.js`・`ui/common.js`・`ui/frames_core.js`・`ui/aozora.css` は ui/ が元で、ビルドの前に mobile/ui/ へ自動で写る（mobile の tauri.conf.json の beforeDevCommand・beforeBuildCommand）。mobile/ui の写しは .gitignore 済みで git に入れない（直すのは ui/ の側だけ）
 - Mac は Intel・macOS Sequoia。画面は WKWebView なので、Chrome で動いても Mac で違うことがある（flex の高さ、日本語入力の確定の Enter が keyCode 229 で来る、など）
 - 警告を残さない
 
@@ -49,5 +49,5 @@ cd src-tauri && cargo tauri dev    # Mac 版を動かす
 - **全角まわりの整形は、指摘を待たずに確かめて変換する**（日本語の行の括弧・ダッシュ・数字・記号・！？のあとの空白・三点リーダー・引用符など。仕様書4章の「取り込み時の自動処理」）。英文の中は半角のまま
 - ページのファイル（pages/NNNN.json）は手で直した内容を守る：確認済みのページは自動の処理で変えない。新しい項目は、ないときは省く（serde の default と skip_serializing_if）
 - 保存は一時ファイルに書いてから置き換える（library::write_page）
-- Mac 版と Android 版で同じ操作は、両方に入れる。注記の文字と入れる位置は `ui/annot_core.js`（両方で共有）に書き、帯・メニューは `ui/ed_annot.js` と `mobile/ui/annot.js` に足す。行のつながりとルビの決まりは `ui/lines.js`
+- Mac 版と Android 版で同じ操作は、両方に入れる。注記の文字と入れる位置は `ui/annot_core.js`（両方で共有）に書き、帯・メニューは `ui/ed_annot.js` と `mobile/ui/annot.js` に足す。行のつながりとルビの決まりは `ui/lines.js`、保存は `ui/common.js`、枠の操作は `ui/frames_core.js`
 - コメントと画面の言葉は、やさしい日本語で

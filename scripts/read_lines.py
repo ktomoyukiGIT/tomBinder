@@ -16,22 +16,13 @@ ocr.py と同じ切り抜き方では同じ結果になるので、切り抜き�
 """
 import argparse
 import json
-import os
 import re
 import sys
 
 import cv2
 import numpy as np
 
-MODELS = {30: "parseq-ndl-24x256-30", 50: "parseq-ndl-24x384-50", 100: "parseq-ndl-24x768-100"}
-
-
-def find_model(src, prefix):
-    d = os.path.join(src, "model")
-    for f in sorted(os.listdir(d)):
-        if f.startswith(prefix) and f.endswith(".onnx"):
-            return os.path.join(d, f)
-    raise SystemExit(f"認識モデル {prefix}*.onnx が見つかりません：{d}")
+from ndl_models import load_models
 
 
 def crop(img, x, y, w, h, along=0.0, across=0.0):
@@ -86,12 +77,7 @@ def main():
     req = json.load(sys.stdin)
 
     sys.path.insert(0, a.src)
-    from parseq import PARSEQ  # NDLOCR-Lite の認識器
-    from yaml import safe_load
-
-    with open(os.path.join(a.src, "config", "NDLmoji.yaml"), encoding="utf-8") as f:
-        charlist = list(safe_load(f)["model"]["charset_train"])
-    recs = {n: PARSEQ(model_path=find_model(a.src, p), charlist=charlist) for n, p in MODELS.items()}
+    recs, _ = load_models(a.src)
 
     if "jobs" in req:
         jobs = req["jobs"]

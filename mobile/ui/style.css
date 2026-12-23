@@ -454,4 +454,10 @@ button.barbtn { min-height: 34px; padding: 4px 10px; font-size: 14px; }
 .pf-acts button { font-size: 14px; padding: 6px 12px; touch-action: manipulation; }
 /* 押したのがすぐわかるように（押している間は暗く、書いている間は行を薄く） */
 .pf-acts button:active { filter: brightness(0.8); }
+/* パ行・バ行：画像の字・今の字・候補の字を大きく並べる（ui/common.js の pbCompare） */
+.pb-cmp { display: flex; flex: none; gap: 8px; align-items: stretch; justify-content: center; margin-top: 8px; }
+.pb-item { display: flex; flex-direction: column; }
+.pb-label { font-size: 11px; color: var(--muted); text-align: center; }
+.pb-img { flex: none; background-repeat: no-repeat; background-color: #fff; border: 1px solid var(--line); }
+.pb-char { flex: 1; display: flex; align-items: center; font-family: "Noto Serif CJK JP", "Noto Serif JP", "Hiragino Mincho ProN", serif; font-size: 80px; line-height: 1; background: #fff; color: #000; border: 1px solid var(--line); }
 #pf-list .sr-row.busy { opacity: 0.5; }

@@ -4,8 +4,6 @@
 // 行のつながり（joins・continues）の扱いは Mac 版（ui/editor.js）と同じ。
 
 const ROLES = ["本文", "見出し", "柱", "ノンブル", "その他", "割注"];
-const AUTOSAVE_MS = 1500;
-const SVGNS = "http://www.w3.org/2000/svg";
 
 const ED = {
   idx: -1, // ページ一覧の何番目か
@@ -31,15 +29,6 @@ try {
   if (t === "text" || t === "tate") ED.tab = t;
   ED.crop = localStorage.getItem("tbm-crop") !== "0";
 } catch (_) {}
-
-function isLow(l) {
-  return !l.hand && l.conf < (BOOK?.low_conf ?? 0.9);
-}
-function svgEl(tag, attrs) {
-  const e = document.createElementNS(SVGNS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  return e;
-}
 
 // ───────── ページを開く ─────────
 
@@ -331,10 +320,6 @@ function renderSvg() {
   });
   ED.page.lines.forEach((_, i) => svg.append(lineGroup(i)));
   if (window.frameDecorate) frameDecorate();
-}
-function refreshLineSvg(i) {
-  const old = $("ed-svg").querySelector(`g[data-i="${i}"]`);
-  if (old) old.replaceWith(lineGroup(i));
 }
 
 function scrollImageTo(i) {
@@ -928,26 +913,10 @@ function focusLine(i) {
 
 // ───────── 保存 ─────────
 
-function currentEdit() {
-  const p = ED.page;
-  return {
-    status: p.status,
-    continues: !!p.continues,
-    // src：画面の各行がファイルの何行目か（新しい行は null）。base：枠を手で直した行の中身（段階9。frames.js）
-    lines: p.lines.map((l) => ({
-      src: l._o ?? null,
-      ...(l._was && l._o != null ? { was: l._was } : {}),
-      ...(l._base ? { base: plainLine(l) } : {}),
-      text: l.text,
-      role: l.role,
-      indent: !!l.indent,
-      joins: l.joins == null ? null : !!l.joins,
-      blank: l.blank || 0, // この後の空行（段階10②）
-      flag: l.flag ?? null,
-    })),
-    reocr: p.reocr ?? null, // 「OCRし直す」の印（2026-11-14）
-    ...(p._marks ? { marks: p.marks } : {}), // 読まない領域を行にしたとき（段階9）
-  };
+/** 保存できなかった（common.js の flushSave から） */
+function saveFailed(e) {
+  setSaveState("保存できません", "ng");
+  toast(String(e), 6000);
 }
 
 function markDirty() {
@@ -957,56 +926,11 @@ function markDirty() {
   ED.timer = setTimeout(flushSave, AUTOSAVE_MS);
 }
 
-/** 未保存の変更があれば保存する。成功（または変更なし）なら true */
-async function flushSave() {
-  clearTimeout(ED.timer);
-  if (ED.saving) await ED.saving;
-  if (!ED.page || !ED.dirty) return true;
-  const id = BOOK.pages[ED.idx].id;
-  const edit = currentEdit();
-  const sent = ED.page.lines.slice();
-  const sentMarks = ED.page._marks;
-  ED.dirty = false;
-  setSaveState("保存中…");
-  let ok = true;
-  ED.saving = (async () => {
-    try {
-      const s = await invoke("save_page", { dir: BOOK.dir, id, edit });
-      // ファイルは送った並びになったので、各行の「ファイルの何行目か」を付け直す（段階9）
-      if (ED.page && BOOK.pages[ED.idx]?.id === id) {
-        sent.forEach((l, k) => {
-          l._o = k;
-          l._was = l.box.slice();
-          delete l._base;
-        });
-        if (sentMarks) delete ED.page._marks;
-      }
-      updatePageSummary(s);
-      if (!ED.dirty) setSaveState("保存済み", "ok");
-    } catch (e) {
-      ok = false;
-      ED.dirty = true;
-      setSaveState("保存できません", "ng");
-      toast(String(e), 6000);
-    }
-  })();
-  await ED.saving;
-  ED.saving = null;
-  if (ok && ED.dirty) return flushSave();
-  return ok;
-}
-
 leaveHooks.edit = flushSave;
 // アプリが裏に回ったら保存
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushSave();
 });
-
-async function gotoPage(i) {
-  if (!BOOK || i < 0 || i >= BOOK.pages.length) return;
-  if (!(await flushSave())) return;
-  await loadPageAt(i);
-}
 
 $("ed-prev").onclick = () => gotoPage(ED.idx - 1);
 $("ed-next").onclick = () => gotoPage(ED.idx + 1);

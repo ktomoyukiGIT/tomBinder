@@ -122,8 +122,11 @@ function pfRow(h) {
     `<div class="sr-where">${where}${h.status === "確認済み" ? ' <span class="sr-done">✓ 確認済み</span>' : ""}${h.group_ok ? " ・この本ではどちらでもよい語" : h.ok ? " ・「正しい」にした所" : ""}</div>` +
     `<div class="pf-reason">${srEsc(h.reason)}</div>` +
     `<div class="sr-ctx">${srEsc(h.before)}<mark>${h.join ? "⏎" : srEsc(h.matched)}</mark>${srEsc(h.after)}</div>`;
-  head.append(pfCrop(h), info);
+  // パ行・バ行は、字を大きく並べて見せる（幅がいるので、文の下に）
+  if (h.kind === "pb") head.append(info);
+  else head.append(pfCrop(h), info);
   row.append(head);
+  if (h.kind === "pb") row.append(pbCompare(h, PF.obs));
   if (h.kind === "short" && !h.fixes.length) {
     const n = document.createElement("div");
     n.className = "pf-fix";

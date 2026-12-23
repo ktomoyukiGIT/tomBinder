@@ -40,12 +40,6 @@ function zoomBy(f) {
   pane.scrollTop = cy * ED.zoom.scale - pane.clientHeight / 2;
 }
 
-function svgEl(tag, attrs) {
-  const e = document.createElementNS(SVGNS, tag);
-  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
-  return e;
-}
-
 function lineGroup(i) {
   const l = ED.page.lines[i];
   const [x, y, w, h] = l.box;
@@ -114,11 +108,6 @@ function renderSvg() {
   });
   ED.page.lines.forEach((_, i) => svg.append(lineGroup(i)));
   if (window.frameDecorate) frameDecorate();
-}
-
-function refreshLineSvg(i) {
-  const old = $("ed-svg").querySelector(`g[data-i="${i}"]`);
-  if (old) old.replaceWith(lineGroup(i));
 }
 
 function scrollImageTo(i, center) {

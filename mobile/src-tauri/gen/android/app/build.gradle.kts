@@ -39,6 +39,8 @@ android {
             }
         }
         getByName("release") {
+            // 自分のスマホに直接入れるので、デバッグ版と同じ鍵で署名する（前のデバッグ版に上書きで入り、設定も残る）
+            signingConfig = signingConfigs.getByName("debug")
             optimization {
                enable = true
             }

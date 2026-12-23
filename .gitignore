@@ -10,4 +10,6 @@ mobile/ui/aozora.js
 mobile/ui/conflict.js
 mobile/ui/annot_core.js
 mobile/ui/lines.js
+mobile/ui/common.js
+mobile/ui/frames_core.js
 mobile/ui/aozora.css

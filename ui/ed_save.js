@@ -9,6 +9,11 @@ function setSaveState(text, cls = "") {
   s.title = text;
 }
 
+/** 保存できなかった（common.js の flushSave から） */
+function saveFailed(e) {
+  setSaveState("保存できません：" + e, "ng");
+}
+
 function markDirty() {
   ED.dirty = true;
   setSaveState("未保存", "dirty");
@@ -17,50 +22,6 @@ function markDirty() {
   menuSync();
   clearTimeout(ED.timer);
   ED.timer = setTimeout(flushSave, AUTOSAVE_MS);
-}
-
-/** 未保存の変更があれば保存する。成功（または変更なし）なら true */
-async function flushSave() {
-  clearTimeout(ED.timer);
-  if (ED.saving) await ED.saving;
-  if (!ED.page || !ED.dirty) return true;
-  if (ED.locked) {
-    // OCRし直している間は保存しない（ファイルは作り直される）
-    ED.dirty = false;
-    return true;
-  }
-  const b = currentBook();
-  const id = b.pages[ED.idx].id;
-  const edit = currentEdit();
-  const sent = ED.page.lines.slice();
-  const sentMarks = ED.page._marks;
-  ED.dirty = false; // 保存中の入力は、あとでもう一度保存する
-  setSaveState("保存中…");
-  let ok = true;
-  ED.saving = (async () => {
-    try {
-      const summary = await invoke("save_page", { dir: b.dir, id, edit });
-      // ファイルは送った並びになったので、各行の「ファイルの何行目か」を付け直す
-      if (ED.page && b.pages[ED.idx]?.id === id) {
-        sent.forEach((l, k) => {
-          l._o = k;
-          l._was = l.box.slice();
-          delete l._base;
-        });
-        if (sentMarks) delete ED.page._marks;
-      }
-      updatePageSummary(summary);
-      if (!ED.dirty) setSaveState("保存済み", "ok");
-    } catch (e) {
-      ok = false;
-      ED.dirty = true;
-      setSaveState("保存できません：" + e, "ng");
-    }
-  })();
-  await ED.saving;
-  ED.saving = null;
-  if (ok && ED.dirty) return flushSave();
-  return ok;
 }
 
 viewLeaveHooks.edit = flushSave;

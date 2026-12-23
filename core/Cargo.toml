@@ -9,3 +9,10 @@ license = "MIT"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 roxmltree = "0.20"
+# 画像の縮小（images.rs。機能 shrink）。JPEG は jpeg-decoder で縮めながら読む（メモリと時間を抑える）
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp", "bmp"], optional = true }
+jpeg-decoder = { version = "0.3", optional = true }
+
+[features]
+# 画像の縮小を入れる（Android・Windows・Linux。Mac 版は sips を使うので入れない）
+shrink = ["dep:image", "dep:jpeg-decoder"]

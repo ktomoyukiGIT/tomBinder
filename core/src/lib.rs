@@ -12,10 +12,12 @@
 //! - search：本全体の検索・置換と本の規則（段階10③）
 //! - proof：校正（本全体の怪しい所の一覧・候補で直す・これは正しい）
 //! - imgcheck：画像で調べた結果（校正の「ページの順」「パ行・バ行」）
+//! - images：画像の配信に共通の部分（URL のパス・縮小）
 
 pub mod binder;
 pub mod conflict;
 pub mod frames;
+pub mod images;
 pub mod imgcheck;
 pub mod convert;
 pub mod library;

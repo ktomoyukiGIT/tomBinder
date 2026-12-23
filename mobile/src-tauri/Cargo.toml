@@ -17,7 +17,13 @@ tauri-build = { version = "2", features = [] }
 tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-tombinder-core = { path = "../../core" }
-# 大きな画像の縮小（仕様書11章）。JPEG は jpeg-decoder で縮めながら読む（メモリと時間を抑える）
+# shrink：大きな画像の縮小（仕様書11章。core/src/images.rs）
+tombinder-core = { path = "../../core", features = ["shrink"] }
+# 画像の大きさを調べる
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff", "webp", "bmp"] }
-jpeg-decoder = "0.3"
+
+# 配るアプリを小さくする（使わない部分と、デバッグ用の名前を除く。ビルドの時間は延びる）
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

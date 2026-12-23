@@ -39,16 +39,9 @@ pub struct Summary {
     pub errors: usize,
 }
 
-/// check_image.py を置く場所（アプリに埋め込んだものを書き出す）
+/// check_image.py（アプリに埋め込んだものを書き出す）
 fn script_path() -> Result<PathBuf, String> {
-    let dir = crate::settings::app_support();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let p = dir.join("check_image.py");
-    let body = include_str!("../../scripts/check_image.py");
-    if std::fs::read_to_string(&p).ok().as_deref() != Some(body) {
-        std::fs::write(&p, body).map_err(|e| format!("check_image.py を書き出せません：{e}"))?;
-    }
-    Ok(p)
+    crate::settings::write_ndl_script("check_image.py", include_str!("../../scripts/check_image.py"))
 }
 
 /// まだ調べていないページを調べる。1ページ読むごとに progress(済み, 全体)。cancel が立ったらやめる

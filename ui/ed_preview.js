@@ -2,31 +2,6 @@
 
 // ───────── ページの縦書きプレビュー（段階5） ─────────
 
-/** 画面で直している内容（保存とプレビューで共通） */
-
-function currentEdit() {
-  const p = ED.page;
-  return {
-    status: p.status,
-    continues: !!p.continues,
-    // src：画面の各行がファイルの何行目か（行の入れ替え・枠の編集。新しい行は null）。
-    // base：枠を手で直した行の中身（段階9。frames.js）。joins が null なら Rust 側で自動判定
-    lines: p.lines.map((l) => ({
-      src: l._o ?? null,
-      ...(l._was && l._o != null ? { was: l._was } : {}),
-      ...(l._base ? { base: plainLine(l) } : {}),
-      text: l.text,
-      role: l.role,
-      indent: !!l.indent,
-      joins: l.joins == null ? null : !!l.joins,
-      flag: l.flag ?? null,
-      blank: l.blank || 0, // この後の空行（段階10②）
-    })),
-    reocr: p.reocr ?? null, // 「OCRし直す」の印（2026-11-14）
-    ...(p._marks ? { marks: p.marks } : {}), // 読まない領域を行にしたとき（段階9）
-  };
-}
-
 function setEdView(v) {
   ED.view = v;
   try {

@@ -13,10 +13,6 @@ const SR = {
   focus: null, // 対照編集から戻ったときに出す箇所
 };
 
-function srEsc(s) {
-  return String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-}
-
 function srSetKind(k) {
   SR.kind = k;
   for (const b of $("sr-kind").children) b.classList.toggle("on", b.dataset.k === k);

@@ -1,5 +1,5 @@
 // 行の枠を手で直す（Android 版。段階9、仕様書8章）。画像のタブの「枠」で、枠を足す・分ける・消す・まとめる・
-// 位置と大きさを直す。操作のたびに保存して、ページを読み直す（保存の形は Mac 版の ui/frames.js と同じ）。
+// 位置と大きさを直す。操作そのもの（足す・分ける・保存の流れ・取り消しなど。Mac 版と共有）は frames_core.js。
 // Android では読めないので、足した・分けた・大きさを直した枠には「読み直す」の印（枠を直した）を付け、Mac の
 // 「印の行を読み直す」で読む。候補はここでも選べる。
 // 1本指：描く・動かす・取っ手・区切りの線。2本指：拡大・縮小・移動（editor.js）
@@ -14,8 +14,6 @@ var FR = {
   busy: false,
   pointers: 0,
 };
-const FR_MIN = 6;
-const FR_FLAG = "枠を直した";
 
 function frameReset() {
   FR.undo = [];
@@ -42,13 +40,6 @@ function frameOpenFor(i) {
   setTab("img");
   if (!FR.on) frameMode(true);
   selectLine(i);
-}
-
-const isVert = (b) => b[3] >= b[2];
-
-function framePoint(e) {
-  const r = $("ed-svg").getBoundingClientRect();
-  return [(e.clientX - r.left) / ED.zoom.scale, (e.clientY - r.top) / ED.zoom.scale];
 }
 
 // ───────── 下の帯 ─────────
@@ -149,13 +140,22 @@ function frameDecorate() {
   svg.append(g);
 }
 
-// ───────── 操作の共通の流れ（Mac 版と同じ） ─────────
+// ───────── frames_core.js から呼ばれるもの ─────────
 
-function frameSnapshot() {
-  return {
-    lines: ED.page.lines.map((l) => JSON.parse(JSON.stringify(plainLine(l)))),
-    marks: JSON.parse(JSON.stringify(ED.page.marks || [])),
-  };
+const frameBusy = () => frameBar();
+const frameReady = () => frameBar();
+const frameFailed = (e) => toast(String(e), 4000);
+const frameUndone = () => toast("元に戻しました");
+
+/** 保存したあと：したことを知らせる（読み直しは Mac で） */
+function frameDone(r) {
+  if (r.msg) toast(r.msg + (r.marked ? READ_MSG : ""));
+}
+
+/** エディタのタブで、分ける行の入力欄にカーソルを置いていれば、その位置 */
+function frameTextAt(i) {
+  const ta = rowOf(i)?.querySelector("textarea");
+  return ta && ED.lastInput === ta ? frameCaretAt(ta.value, ED.lastSel?.[0] ?? 0) : null;
 }
 
 async function frameReload(sel) {
@@ -178,50 +178,6 @@ async function frameReload(sel) {
   frameDecorate();
 }
 
-async function frameChange(fn) {
-  if (!ED.page || FR.busy) return;
-  FR.busy = true;
-  frameBar();
-  try {
-    if (!(await flushSave())) return;
-    const snap = frameSnapshot();
-    let r;
-    try {
-      r = await fn();
-    } catch (e) {
-      toast(String(e), 4000);
-      return;
-    }
-    if (!r) return;
-    FR.undo.push(snap);
-    if (FR.undo.length > 30) FR.undo.shift();
-    ED.dirty = true;
-    const ok = await flushSave();
-    const ls = ED.page.lines;
-    const sel = r.sel ? ls.indexOf(r.sel) : Math.min(ED.sel, ls.length - 1);
-    if (!ok) {
-      FR.undo.pop();
-      await frameReload(ED.sel);
-      return;
-    }
-    await frameReload(sel);
-    if (r.msg) toast(r.msg);
-  } finally {
-    FR.busy = false;
-    frameBar();
-  }
-}
-
-function frameResetJoinBefore(i) {
-  const ls = ED.page.lines;
-  let k = i - 1;
-  while (k >= 0 && isSkipped(ls[k])) k--;
-  if (k >= 0) {
-    ls[k].joins = null;
-    ls[k]._base = true;
-  }
-}
-
 /** 新しくできた行・大きさを直した行に「読み直す」の印を付ける（Mac でまとめて読む） */
 function frameMark(l) {
   l._base = true;
@@ -230,116 +186,7 @@ function frameMark(l) {
   return l;
 }
 
-function frameOp(op, lines) {
-  return invoke("frame_op", { dir: BOOK.dir, id: BOOK.pages[ED.idx].id, op, lines: lines.map(plainLine) });
-}
-
 const READ_MSG = "「読み直す」の印を付けました（Mac の「印の行を読み直す」で読めます）";
-
-function frameAdd(box) {
-  return frameChange(async () => {
-    const out = await frameOp({ op: "add", box: box.map(Math.round) }, ED.page.lines);
-    const nl = frameMark(out.lines[0]);
-    nl._o = null;
-    ED.page.lines.splice(out.at, 0, nl);
-    frameResetJoinBefore(out.at);
-    return { sel: nl, msg: `${out.at + 1}行目に足しました。` + READ_MSG };
-  });
-}
-
-function frameSplit(i, axis, at) {
-  return frameChange(async () => {
-    const l = ED.page.lines[i];
-    if (!l) return null;
-    // エディタのタブで、その行の入力欄にカーソルを置いていれば、テキストもそこで分ける
-    let textAt = null;
-    const ta = rowOf(i)?.querySelector("textarea");
-    if (ta && ED.lastInput === ta) {
-      const c = [...ta.value.slice(0, ED.lastSel?.[0] ?? 0)].length;
-      if (c > 0 && c < [...ta.value].length) textAt = c;
-    }
-    const op = { op: "split", axis, cut: Math.round(at) };
-    if (textAt != null) op.text_at = textAt;
-    const out = await frameOp(op, [l]);
-    const [a, c] = out.lines.map(frameMark);
-    a._o = l._o;
-    c._o = null;
-    ED.page.lines.splice(i, 1, a, c);
-    return { sel: a, msg: "分けました。" + READ_MSG };
-  });
-}
-
-function frameMerge() {
-  const r = selRange();
-  if (!r || r[1] <= r[0]) return;
-  return frameChange(async () => {
-    const [a, b] = r;
-    const ls = ED.page.lines.slice(a, b + 1);
-    const out = await frameOp({ op: "merge" }, ls);
-    const m = frameMark(out.lines[0]);
-    m._o = ls[0]._o;
-    ED.page.lines.splice(a, b - a + 1, m);
-    return { sel: m, msg: `${b - a + 1}行をまとめました` };
-  });
-}
-
-function frameDelete() {
-  const r = selRange();
-  if (!r) return;
-  return frameChange(async () => {
-    const [a, b] = r;
-    ED.page.lines.splice(a, b - a + 1);
-    const ls = ED.page.lines;
-    return { sel: ls[Math.min(a, ls.length - 1)] || null, msg: (b > a ? `${b - a + 1}行を` : "") + "消しました（「元に戻す」で戻せます）" };
-  });
-}
-
-/** 読まない領域（marks の k 番目。柱・ノンブル・図版など）を行にする。領域は除き、「読み直す」の印を付ける */
-function frameFromMark(k) {
-  return frameChange(async () => {
-    const m = ED.page.marks?.[k];
-    if (!m) return null;
-    const out = await frameOp({ op: "add", box: m.box }, ED.page.lines);
-    const nl = frameMark(out.lines[0]);
-    nl._o = null;
-    ED.page.lines.splice(out.at, 0, nl);
-    frameResetJoinBefore(out.at);
-    // 同じ位置に重なった領域（柱とノンブルの両方など）もまとめて除く
-    ED.page.marks = ED.page.marks.filter((x) => String(x.box) !== String(m.box));
-    ED.page._marks = true;
-    return { sel: nl, msg: `読まない領域を${out.at + 1}行目にしました。` + READ_MSG };
-  });
-}
-
-function frameSetBox(i, box) {
-  return frameChange(async () => {
-    const l = ED.page.lines[i];
-    if (!l) return null;
-    l.box = box.map(Math.round);
-    l.hand = true;
-    frameMark(l);
-    return { sel: l };
-  });
-}
-
-async function frameUndo() {
-  if (!FR.undo.length || FR.busy || !ED.page) return;
-  FR.busy = true;
-  try {
-    if (!(await flushSave())) return;
-    const snap = FR.undo.pop();
-    const sel = ED.sel;
-    ED.page.lines = snap.lines.map((l) => ({ ...l, _o: null, _base: true }));
-    ED.page.marks = snap.marks;
-    ED.page._marks = true;
-    ED.dirty = true;
-    if (await flushSave()) await frameReload(Math.min(sel, snap.lines.length - 1));
-    toast("元に戻しました");
-  } finally {
-    FR.busy = false;
-    frameBar();
-  }
-}
 
 function frameStartSplit() {
   const l = ED.page?.lines[ED.sel];
@@ -406,20 +253,7 @@ svgNode.addEventListener("pointermove", (e) => {
   const dx = p[0] - d.p0[0], dy = p[1] - d.p0[1];
   if (!d.moved && Math.hypot(dx, dy) * ED.zoom.scale < 6) return;
   d.moved = true;
-  if (d.kind === "draw") {
-    d.box = [Math.min(p[0], d.p0[0]), Math.min(p[1], d.p0[1]), Math.abs(dx), Math.abs(dy)];
-  } else if (d.kind === "move") {
-    const o = d.orig;
-    d.box = [o[0] + dx, o[1] + dy, o[2], o[3]];
-  } else {
-    let [x, y, w, h] = d.orig;
-    let x2 = x + w, y2 = y + h;
-    if (d.h.includes("w")) x = Math.min(x + dx, x2 - FR_MIN);
-    if (d.h.includes("e")) x2 = Math.max(x2 + dx, x + FR_MIN);
-    if (d.h.includes("n")) y = Math.min(y + dy, y2 - FR_MIN);
-    if (d.h.includes("s")) y2 = Math.max(y2 + dy, y + FR_MIN);
-    d.box = [x, y, x2 - x, y2 - y];
-  }
+  d.box = frameDragBox(d, p);
   frameDecorate();
 });
 
@@ -431,7 +265,7 @@ function frameUp(e) {
     const q = framePoint(e);
     const m = ED.page?.marks?.[k];
     if (m && Math.hypot(q[0] - p[0], q[1] - p[1]) * ED.zoom.scale < 10) {
-      const roles = [...new Set(ED.page.marks.filter((x) => String(x.box) === String(m.box)).map((x) => x.role))].join("・");
+      const roles = markRoles(m);
       setTimeout(() => sheet([{ label: `この領域（${roles}）を行にする`, act: () => frameFromMark(k) }], `${roles}（文字を読まない領域）`), 350);
     }
     return;
@@ -449,12 +283,8 @@ function frameUp(e) {
   }
   FR.eatClick = true;
   setTimeout(() => (FR.eatClick = false), 0);
-  const [W, H] = ED.size;
-  const b = d.box;
-  const box = [Math.max(0, b[0]), Math.max(0, b[1]), 0, 0];
-  box[2] = Math.min(W, b[0] + b[2]) - box[0];
-  box[3] = Math.min(H, b[1] + b[3]) - box[1];
-  if (box[2] < FR_MIN || box[3] < FR_MIN) {
+  const box = frameClip(d.box, ED.size);
+  if (!box) {
     frameDecorate();
     return;
   }

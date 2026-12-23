@@ -3641,6 +3641,8 @@ dependencies = [
 name = "tombinder-core"
 version = "0.12.0"
 dependencies = [
+ "image",
+ "jpeg-decoder",
  "roxmltree",
  "serde",
  "serde_json",
@@ -3651,7 +3653,6 @@ name = "tombinder-mobile"
 version = "0.12.0"
 dependencies = [
  "image",
- "jpeg-decoder",
  "serde",
  "serde_json",
  "tauri",

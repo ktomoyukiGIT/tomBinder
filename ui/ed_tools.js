@@ -3,13 +3,6 @@
 
 // ───────── ツールバー ─────────
 
-async function gotoPage(i) {
-  const b = currentBook();
-  if (!b || i < 0 || i >= b.pages.length) return;
-  if (!(await flushSave())) return;
-  await loadPageAt(i);
-}
-
 async function backToList() {
   if (ED.from === "read") {
     await window.openReader(ED.idx);

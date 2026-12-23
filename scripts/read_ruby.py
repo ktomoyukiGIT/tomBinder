@@ -17,15 +17,7 @@ import xml.etree.ElementTree as ET
 import cv2
 import numpy as np
 
-MODEL30 = "parseq-ndl-24x256-30"
-
-
-def find_model(src):
-    d = os.path.join(src, "model")
-    for f in sorted(os.listdir(d)):
-        if f.startswith(MODEL30) and f.endswith(".onnx"):
-            return os.path.join(d, f)
-    raise SystemExit(f"認識モデル {MODEL30}*.onnx が見つかりません：{d}")
+from ndl_models import load_models
 
 
 def segments_of(gray, x, y, w, h):
@@ -81,12 +73,7 @@ def main():
     a = ap.parse_args()
 
     sys.path.insert(0, a.src)
-    from parseq import PARSEQ  # NDLOCR-Lite の認識器
-    from yaml import safe_load
-
-    with open(os.path.join(a.src, "config", "NDLmoji.yaml"), encoding="utf-8") as f:
-        charlist = list(safe_load(f)["model"]["charset_train"])
-    rec = PARSEQ(model_path=find_model(a.src), charlist=charlist)
+    rec = load_models(a.src, [30])[0][30]
 
     with open(os.path.join(a.book, "project.json"), encoding="utf-8") as f:
         project = json.load(f)

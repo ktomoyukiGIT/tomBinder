@@ -1,7 +1,7 @@
 // 行の枠を手で直す（段階9、仕様書8章）。対照編集の画像の上で、枠を足す・分ける・まとめる・消す・位置と大きさを直す。
-// 操作のたびに、それまでの変更を保存してから行を組み直し、すぐ保存してページを読み直す（保存は editor.js の flushSave。
-// 行ごとの src と base で送る）。足した・分けた・大きさを直した枠は、すぐ読み直す（エンジンがなければ「読み直す」の印）。
-// editor.js の ED・renderSvg・selectLine・flushSave・reocrLines などを使う
+// 操作そのもの（足す・分ける・保存の流れ・取り消しなど。Android 版と共有）は frames_core.js。ここは帯・取っ手・マウスとキー。
+// 足した・分けた・大きさを直した枠は、すぐ読み直す（エンジンがなければ「読み直す」の印）。
+// editor.js の ED・renderSvg・selectLine・reocrLines などを使う
 
 var FR = {
   on: false, // 「枠を直す」の間
@@ -12,8 +12,6 @@ var FR = {
   busy: false,
   nudge: null, // 矢印キーで動かしている途中 { i, box, timer }
 };
-const FR_MIN = 6; // 足す枠の最小の大きさ（画像の座標）
-const FR_FLAG = "枠を直した";
 
 function frameReset() {
   FR.undo = [];
@@ -59,14 +57,6 @@ function frameButtons() {
   $("fr-merge").disabled = !(sel && ED.anchor != null && ED.anchor !== ED.sel) || FR.busy;
 }
 
-/** 画像の座標（ポインタの位置から） */
-function framePoint(e) {
-  const r = $("ed-svg").getBoundingClientRect();
-  return [(e.clientX - r.left) / ED.zoom.scale, (e.clientY - r.top) / ED.zoom.scale];
-}
-
-const isVert = (b) => b[3] >= b[2];
-
 // ───────── 取っ手・区切りの線・描いている枠 ─────────
 
 function frameDecorate() {
@@ -107,14 +97,32 @@ function frameDecorate() {
   svg.append(g);
 }
 
-// ───────── 操作の共通の流れ ─────────
+// ───────── frames_core.js から呼ばれるもの ─────────
 
-/** 操作の前の行（取り消し用）。保存のあとで取る */
-function frameSnapshot() {
-  return {
-    lines: ED.page.lines.map((l) => JSON.parse(JSON.stringify(plainLine(l)))),
-    marks: JSON.parse(JSON.stringify(ED.page.marks || [])),
-  };
+function frameBusy() {
+  frameHint("…");
+}
+function frameReady() {
+  frameHint();
+}
+function frameFailed(e) {
+  setSaveState(String(e), "ng");
+}
+function frameUndone() {
+  setSaveState("枠の操作を取り消しました", "ok");
+}
+
+/** 保存したあと：足した・分けた・大きさを直した枠を読み直す */
+async function frameDone(_r, read) {
+  if (!read.length) return;
+  if (engineOk) await reocrLines(read);
+  else setSaveState("OCRエンジンがないので、足した枠には「読み直す」の印を付けました", "ok");
+}
+
+/** 分ける行の入力欄にカーソルがあれば、その位置 */
+function frameTextAt(i) {
+  const inp = $("ed-lines").querySelector(`.ln[data-i="${i}"] input`);
+  return inp && ED.lastInput === inp ? frameCaretAt(inp.value, inp.selectionStart ?? 0) : null;
 }
 
 /** 保存したページを読み直し、sel 行目を選ぶ */
@@ -142,57 +150,6 @@ async function frameReload(sel) {
   menuSync();
 }
 
-/** 枠の操作をする。fn は ED.page.lines を変え、{ sel: 選ぶ行, read: 読み直す行 } を返す（やめるなら null） */
-async function frameChange(fn) {
-  if (!ED.page || FR.busy) return;
-  FR.busy = true;
-  frameHint("…");
-  try {
-    if (!(await flushSave())) return;
-    const snap = frameSnapshot();
-    let r;
-    try {
-      r = await fn();
-    } catch (e) {
-      setSaveState(String(e), "ng");
-      return;
-    }
-    if (!r) return;
-    FR.undo.push(snap);
-    if (FR.undo.length > 30) FR.undo.shift();
-    ED.dirty = true;
-    const ok = await flushSave();
-    const ls = ED.page.lines;
-    const sel = r.sel ? ls.indexOf(r.sel) : Math.min(ED.sel, ls.length - 1);
-    const read = (r.read || []).map((l) => ls.indexOf(l)).filter((k) => k >= 0);
-    if (!ok) {
-      // 保存できなければ、ファイルのとおりに戻す
-      FR.undo.pop();
-      await frameReload(ED.sel);
-      return;
-    }
-    await frameReload(sel);
-    if (read.length) {
-      if (engineOk) await reocrLines(read);
-      else setSaveState("OCRエンジンがないので、足した枠には「読み直す」の印を付けました", "ok");
-    }
-  } finally {
-    FR.busy = false;
-    frameHint();
-  }
-}
-
-/** i 行目の前の行（柱・ノンブルを除く）の joins を、自動判定し直すようにする */
-function frameResetJoinBefore(i) {
-  const ls = ED.page.lines;
-  let k = i - 1;
-  while (k >= 0 && isSkipped(ls[k])) k--;
-  if (k >= 0) {
-    ls[k].joins = null;
-    ls[k]._base = true;
-  }
-}
-
 /** 新しくできた行に、エンジンがなければ「読み直す」の印を付ける（Mac でもあとでまとめて読めるように） */
 function frameMark(l) {
   l._base = true;
@@ -201,119 +158,6 @@ function frameMark(l) {
     l.cands = null;
   }
   return l;
-}
-
-function frameOp(op, lines) {
-  const b = currentBook();
-  return invoke("frame_op", { dir: b.dir, id: b.pages[ED.idx].id, op, lines: lines.map(plainLine) });
-}
-
-// ───────── 足す・分ける・まとめる・消す・位置と大きさ ─────────
-
-function frameAdd(box) {
-  return frameChange(async () => {
-    const out = await frameOp({ op: "add", box: box.map(Math.round) }, ED.page.lines);
-    const nl = frameMark(out.lines[0]);
-    nl._o = null;
-    ED.page.lines.splice(out.at, 0, nl);
-    frameResetJoinBefore(out.at);
-    return { sel: nl, read: [nl] };
-  });
-}
-
-/** i 行目を axis（"x"＝左右、"y"＝上下）の at の位置で分ける。入力欄にカーソルがあれば、テキストもそこで分ける */
-function frameSplit(i, axis, at) {
-  return frameChange(async () => {
-    const l = ED.page.lines[i];
-    if (!l) return null;
-    const inp = $("ed-lines").querySelector(`.ln[data-i="${i}"] input`);
-    let textAt = null;
-    if (inp && ED.lastInput === inp) {
-      const c = [...inp.value.slice(0, inp.selectionStart ?? 0)].length;
-      if (c > 0 && c < [...inp.value].length) textAt = c;
-    }
-    const op = { op: "split", axis, cut: Math.round(at) };
-    if (textAt != null) op.text_at = textAt;
-    const out = await frameOp(op, [l]);
-    const [a, c] = out.lines.map(frameMark);
-    a._o = l._o;
-    c._o = null;
-    ED.page.lines.splice(i, 1, a, c);
-    return { sel: a, read: [a, c] };
-  });
-}
-
-function frameMerge() {
-  const r = selRange();
-  if (!r || r[1] <= r[0]) return;
-  return frameChange(async () => {
-    const [a, b] = r;
-    const ls = ED.page.lines.slice(a, b + 1);
-    const out = await frameOp({ op: "merge" }, ls);
-    const m = frameMark(out.lines[0]);
-    m._o = ls[0]._o;
-    ED.page.lines.splice(a, b - a + 1, m);
-    return { sel: m, read: [m] };
-  });
-}
-
-function frameDelete() {
-  const r = selRange();
-  if (!r) return;
-  return frameChange(async () => {
-    const [a, b] = r;
-    ED.page.lines.splice(a, b - a + 1);
-    const ls = ED.page.lines;
-    return { sel: ls[Math.min(a, ls.length - 1)] || null, read: [] };
-  });
-}
-
-/** 読まない領域（marks の k 番目。柱・ノンブル・図版など）を行にする。領域は除き、行はすぐ読み直す */
-function frameFromMark(k) {
-  return frameChange(async () => {
-    const m = ED.page.marks?.[k];
-    if (!m) return null;
-    const out = await frameOp({ op: "add", box: m.box }, ED.page.lines);
-    const nl = frameMark(out.lines[0]);
-    nl._o = null;
-    ED.page.lines.splice(out.at, 0, nl);
-    frameResetJoinBefore(out.at);
-    // 同じ位置に重なった領域（柱とノンブルの両方など）もまとめて除く
-    ED.page.marks = ED.page.marks.filter((x) => String(x.box) !== String(m.box));
-    ED.page._marks = true;
-    return { sel: nl, read: [nl] };
-  });
-}
-
-function frameSetBox(i, box) {
-  return frameChange(async () => {
-    const l = ED.page.lines[i];
-    if (!l) return null;
-    l.box = box.map(Math.round);
-    l.hand = true;
-    l.cands = null;
-    frameMark(l);
-    return { sel: l, read: [l] };
-  });
-}
-
-async function frameUndo() {
-  if (!FR.undo.length || FR.busy || !ED.page) return;
-  FR.busy = true;
-  try {
-    if (!(await flushSave())) return;
-    const snap = FR.undo.pop();
-    const sel = ED.sel;
-    ED.page.lines = snap.lines.map((l) => ({ ...l, _o: null, _base: true }));
-    ED.page.marks = snap.marks;
-    ED.page._marks = true;
-    ED.dirty = true;
-    if (await flushSave()) await frameReload(Math.min(sel, snap.lines.length - 1));
-    setSaveState("枠の操作を取り消しました", "ok");
-  } finally {
-    FR.busy = false;
-    frameHint();
-  }
 }
 
 /** 分ける位置を選ぶ（i 行目。縦書きは左右、横書きは上下に分けるのが初め。⇧で向きを変える） */
@@ -325,11 +169,6 @@ function frameStartSplit(i = ED.sel) {
   FR.split = { i, axis: isVert(l.box) ? "x" : "y", at: null };
   frameDecorate();
   frameHint();
-}
-
-/** 同じ位置に重なった領域の役割（「柱・ノンブル」など） */
-function markRoles(m) {
-  return [...new Set(ED.page.marks.filter((x) => String(x.box) === String(m.box)).map((x) => x.role))].join("・");
 }
 
 /** 読まない領域のメニュー */
@@ -402,20 +241,7 @@ $("ed-svg").addEventListener("pointermove", (e) => {
   const dx = p[0] - d.p0[0], dy = p[1] - d.p0[1];
   if (!d.moved && Math.hypot(dx, dy) * ED.zoom.scale < 3) return;
   d.moved = true;
-  if (d.kind === "draw") {
-    d.box = [Math.min(p[0], d.p0[0]), Math.min(p[1], d.p0[1]), Math.abs(dx), Math.abs(dy)];
-  } else if (d.kind === "move") {
-    const o = d.orig;
-    d.box = [o[0] + dx, o[1] + dy, o[2], o[3]];
-  } else {
-    let [x, y, w, h] = d.orig;
-    let x2 = x + w, y2 = y + h;
-    if (d.h.includes("w")) x = Math.min(x + dx, x2 - FR_MIN);
-    if (d.h.includes("e")) x2 = Math.max(x2 + dx, x + FR_MIN);
-    if (d.h.includes("n")) y = Math.min(y + dy, y2 - FR_MIN);
-    if (d.h.includes("s")) y2 = Math.max(y2 + dy, y + FR_MIN);
-    d.box = [x, y, x2 - x, y2 - y];
-  }
+  d.box = frameDragBox(d, p);
   frameDecorate();
 });
 
@@ -442,12 +268,8 @@ function frameDragEnd(e) {
   }
   FR.eatClick = true;
   setTimeout(() => (FR.eatClick = false), 0);
-  const [W, H] = ED.size;
-  const b = d.box;
-  const box = [Math.max(0, b[0]), Math.max(0, b[1]), 0, 0];
-  box[2] = Math.min(W, b[0] + b[2]) - box[0];
-  box[3] = Math.min(H, b[1] + b[3]) - box[1];
-  if (box[2] < FR_MIN || box[3] < FR_MIN) {
+  const box = frameClip(d.box, ED.size);
+  if (!box) {
     frameDecorate();
     return;
   }

@@ -442,6 +442,12 @@ dialog label.set-ck input { width: auto; margin: 0; }
 .pf-acts button { padding: 1px 8px; font-size: 12px; }
 .pf-acts button.on { outline: 2px solid var(--accent); }
 .pf-page { flex: none; background-repeat: no-repeat; background-color: #fff; border: 1px solid var(--line); background-size: contain; background-position: center; width: 68px; height: 96px; }
+/* パ行・バ行：画像の字・今の字・候補の字を大きく並べる（ui/common.js の pbCompare） */
+.pb-cmp { display: flex; flex: none; gap: 8px; align-items: stretch; }
+.pb-item { display: flex; flex-direction: column; }
+.pb-label { font-size: 11px; color: var(--muted); text-align: center; }
+.pb-img { flex: none; background-repeat: no-repeat; background-color: #fff; border: 1px solid var(--line); }
+.pb-char { flex: 1; display: flex; align-items: center; font-family: "Hiragino Mincho ProN", "Hiragino Mincho Pro", "YuMincho", "Yu Mincho", "Noto Serif CJK JP", "Noto Serif JP", serif; font-size: 80px; line-height: 1; background: #fff; color: #000; border: 1px solid var(--line); }
 #pf-summary.err { color: var(--brk); }
 
 /* この本の規則（2026-11-18） */

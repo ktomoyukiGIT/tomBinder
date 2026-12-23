@@ -530,14 +530,18 @@ fn char_pitch(page: &Page) -> Option<f64> {
 
 /// 枠の長さから見積もった、行の字数（本文の行だけ）
 pub fn expected_chars(page: &Page, i: usize) -> Option<usize> {
+    expected_by(page, char_pitch(page), i)
+}
+
+/// pitch は char_pitch(page)。ページの全部の行を数えるので、行ごとに回すときは呼ぶ側で1回だけ求めて渡す
+fn expected_by(page: &Page, pitch: Option<f64>, i: usize) -> Option<usize> {
     let l = page.lines.get(i).filter(|l| l.role == "本文")?;
-    let pitch = char_pitch(page)?;
-    Some((l.bbox[2].max(l.bbox[3]) as f64 / pitch).round() as usize)
+    Some((l.bbox[2].max(l.bbox[3]) as f64 / pitch?).round() as usize)
 }
 
 /// 字が少ない行か：見積もりが8字以上で、読みがその6割に足りない
-fn short_line(page: &Page, i: usize) -> Option<(usize, usize)> {
-    let exp = expected_chars(page, i)?;
+fn short_line(page: &Page, pitch: Option<f64>, i: usize) -> Option<(usize, usize)> {
+    let exp = expected_by(page, pitch, i)?;
     let n = plain_chars(&page.lines[i].text);
     (exp >= 8 && (n as f64) < exp as f64 * 0.6).then_some((exp, n))
 }
@@ -547,7 +551,8 @@ pub fn short_lines(page: &Page) -> Vec<usize> {
     if broken_page(page).is_some() {
         return vec![];
     }
-    (0..page.lines.len()).filter(|&i| short_line(page, i).is_some()).collect()
+    let pitch = char_pitch(page);
+    (0..page.lines.len()).filter(|&i| short_line(page, pitch, i).is_some()).collect()
 }
 
 /// 自動で入れてよい読み直し：よさそうな候補（今の読みのほとんどを含み、今より長い）の先頭で、
@@ -1104,6 +1109,7 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
         let skip = opt.todo_only && page.status == "確認済み";
         let ctx = Ctx { book: &book, index, id: &book.project.pages[index].id, page };
         let broken = broken_page(page);
+        let pitch = char_pitch(page);
         if !skip {
             if let Some((short, all)) = broken {
                 if let Some(k) = page.lines.iter().position(|l| !is_skipped_role(&l.role) && !l.text.trim().is_empty()) {
@@ -1141,7 +1147,7 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
                 };
                 out.extend(check_line(&l.text).into_iter().filter(|f| !half_dash(f)).map(|f| ctx.issue(k, f)));
                 // 崩れたページ（広告など）の中は、崩れたページとして1つだけ出す
-                if let Some((exp, n)) = short_line(page, k).filter(|_| broken.is_none()) {
+                if let Some((exp, n)) = short_line(page, pitch, k).filter(|_| broken.is_none()) {
                     let reason = format!("字が少ない：枠の長さでは約{exp}字、読みは{n}字（OCRの読み落とし？　読み直すと戻ることが多い）");
                     // 「印の行を読み直す」でもう読み直した行は、その候補をよさそうな順に出す
                     let cands: Vec<String> = l.cands.iter().flatten().map(|c| c.text.clone()).collect();

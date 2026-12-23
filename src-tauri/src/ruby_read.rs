@@ -15,16 +15,9 @@ struct PageResult {
     segments: Vec<Segment>,
 }
 
-/// read_ruby.py を置く場所（アプリに埋め込んだものを書き出す）
+/// read_ruby.py（アプリに埋め込んだものを書き出す）
 fn script_path() -> Result<PathBuf, String> {
-    let dir = crate::settings::app_support();
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let p = dir.join("read_ruby.py");
-    let body = include_str!("../../scripts/read_ruby.py");
-    if std::fs::read_to_string(&p).ok().as_deref() != Some(body) {
-        std::fs::write(&p, body).map_err(|e| format!("read_ruby.py を書き出せません：{e}"))?;
-    }
-    Ok(p)
+    crate::settings::write_ndl_script("read_ruby.py", include_str!("../../scripts/read_ruby.py"))
 }
 
 #[derive(Debug, Default, Clone, serde::Serialize)]

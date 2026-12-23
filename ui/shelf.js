@@ -1,5 +1,5 @@
 // 本棚（本の一覧）とページ一覧（仕様書5.1）
-// main.js の $ / invoke / showView / imageUrl を使う
+// main.js の $ / invoke / showView、common.js の el / imageUrl を使う
 
 let book = null; // 開いている本（open_book の結果）
 let bookFilter = "all";
@@ -16,13 +16,6 @@ const thumbObserver = new IntersectionObserver(
   },
   { root: $("view-book"), rootMargin: "800px 0px" }
 );
-
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text != null) e.textContent = text;
-  return e;
-}
 
 // ───────── 本棚 ─────────
 

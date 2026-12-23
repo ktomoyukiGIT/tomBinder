@@ -14,8 +14,6 @@
 
 // 割注は段階7で追加（⌥⌘6。それまでのキーを変えないよう最後に置く）
 const ROLES = ["本文", "見出し", "柱", "ノンブル", "その他", "割注"];
-const AUTOSAVE_MS = 1500;
-const SVGNS = "http://www.w3.org/2000/svg";
 
 const ED = {
   idx: -1, // ページ一覧の何番目か
@@ -53,10 +51,6 @@ function saveFlag(key, on) {
   try {
     localStorage.setItem(key, on ? "1" : "0");
   } catch (_) {}
-}
-
-function isLow(l) {
-  return !l.hand && l.conf < (currentBook()?.low_conf ?? 0.9);
 }
 
 // ───────── ページを開く ─────────

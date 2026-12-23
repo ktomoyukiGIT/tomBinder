@@ -5,7 +5,7 @@
 //  2. index.html が読み込むファイル（.js・.css）があるか。読み込まれていない .js・.css がないか
 //  3. 同じページで読み込むファイルどうしで、いちばん外側の名前（const・let・function など）が重なっていないか。
 //     const・let が重なると、あとのファイルが読み込みで止まる。function が重なると、あとのものが黙って上書きする
-//  4. ui/ が元の写し（aozora.js・conflict.js・annot_core.js・lines.js・aozora.css）が、mobile/ui/ の写しと同じか（違っても、ビルドの前に写し直される）
+//  4. ui/ が元の写し（aozora.js・conflict.js・annot_core.js・lines.js・common.js・frames_core.js・aozora.css）が、mobile/ui/ の写しと同じか（違っても、ビルドの前に写し直される）
 // 誤りがあれば最後に知らせて、終わりのコードを 1 にする。
 
 import { readFileSync, readdirSync, existsSync } from "node:fs";
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const PAGES = ["ui", "mobile/ui"];
-const COPIES = ["aozora.js", "conflict.js", "annot_core.js", "lines.js", "aozora.css"]; // ui/ が元で、mobile/ui/ へ写すもの（mobile の tauri.conf.json）
+const COPIES = ["aozora.js", "conflict.js", "annot_core.js", "lines.js", "common.js", "frames_core.js", "aozora.css"]; // ui/ が元で、mobile/ui/ へ写すもの（mobile の tauri.conf.json）
 
 const errors = [];
 const notes = [];
