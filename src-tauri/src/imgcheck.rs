@@ -1,4 +1,4 @@
-//! 画像で調べる（校正の「ページの順」「パ行・バ行」。Mac 専用）：scripts/check_image.py を NDLOCR-Lite の
+//! 画像で調べる（校正の「ページの順」「パ行・バ行」「・の抜け」。Mac 専用）：scripts/check_image.py を NDLOCR-Lite の
 //! Python で動かし、結果を本のフォルダの image_check.json に書く（tombinder_core::imgcheck）。
 //! ページのファイルは変えない。1ページ読むごとに書くので、途中でやめても続きから調べられる
 
@@ -25,6 +25,9 @@ struct PageOut {
     /// [行（Ask の番号）, 何文字目か, 点]
     #[serde(default)]
     pb: Vec<(usize, usize, f64)>,
+    /// カタカナの続く行の読み（頼んだ順）
+    #[serde(default)]
+    dots: Vec<String>,
     #[serde(default)]
     error: Option<String>,
 }
@@ -49,13 +52,22 @@ pub fn run(settings: &Settings, dir: &Path, cancel: &AtomicBool, progress: impl 
     let book = Book::open(dir)?;
     let mut asks = std::collections::HashMap::new();
     let mut jobs = Vec::new();
+    let checks = imgcheck::load(&book);
+    // カタカナの語が何回出るかは、本全体で数える
+    let all: Vec<_> = book.project.pages.iter().filter_map(|e| crate::library::read_page_full(&book, &e.id).ok()).collect();
+    let counts = imgcheck::katakana_counts(all.iter());
+    drop(all);
     for id in imgcheck::todo(&book) {
         // 壊れているページは飛ばす（残りの数には入る）
         let Ok(page) = crate::library::read_page_full(&book, &id) else { continue };
-        let nombre = imgcheck::nombre_box(&page);
-        let lines = imgcheck::pb_asks(&page);
-        jobs.push(serde_json::json!({ "id": id, "image": book.images_dir().join(&page.image), "nombre": nombre, "lines": lines }));
-        asks.insert(id, (nombre, lines));
+        // 前の版で調べたページは、「・」の抜けだけを調べ足す
+        let only_dots = checks.get(&id).map_or(false, |c| !c.pb_todo);
+        let nombre = imgcheck::nombre_box(&page).filter(|_| !only_dots);
+        let lines = if only_dots { vec![] } else { imgcheck::pb_asks(&page) };
+        let dots = imgcheck::dot_asks(&page, &counts);
+        jobs.push(serde_json::json!({ "id": id, "image": book.images_dir().join(&page.image), "nombre": nombre, "lines": lines,
+            "dots": dots.iter().map(|d| d.0).collect::<Vec<_>>() }));
+        asks.insert(id, (nombre, lines, page, dots, only_dots));
     }
     let mut sum = Summary::default();
     let total = jobs.len();
@@ -87,7 +99,7 @@ pub fn run(settings: &Settings, dir: &Path, cancel: &AtomicBool, progress: impl 
     let mut failed = None;
     for line in BufReader::new(stdout).lines().map_while(Result::ok) {
         let Ok(r) = serde_json::from_str::<PageOut>(&line) else { continue };
-        let Some((nombre, lines)) = asks.get(&r.id) else { continue };
+        let Some((nombre, lines, page, dots, only_dots)) = asks.get(&r.id) else { continue };
         if r.error.is_some() {
             sum.errors += 1;
         } else {
@@ -97,8 +109,22 @@ pub fn run(settings: &Settings, dir: &Path, cancel: &AtomicBool, progress: impl 
                 .filter(|(_, _, d)| *d > 0.0)
                 .filter_map(|&(k, at, _)| lines.get(k).and_then(|a| imgcheck::pb_hit(a.bbox, &a.text, at)))
                 .collect();
+            let mut found = Vec::new();
+            for ((bbox, text), read) in dots.iter().zip(r.dots) {
+                let Some(i) = page.lines.iter().position(|l| l.bbox == *bbox && l.text == *text) else { continue };
+                // 取り込みと同じに整えてから比べる
+                let cands = vec![tombinder_core::convert::Cand { text: read, how: String::new() }];
+                for c in tombinder_core::library::clean_cands(page, i, cands, &book.project.rules) {
+                    found.extend(imgcheck::dot_hits(*bbox, text, &c.text));
+                }
+            }
             let nombre = nombre.filter(|_| !r.nombre.is_empty()).map(|bbox| Nombre { bbox, text: r.nombre.clone() });
-            if let Err(e) = imgcheck::store(&book, &r.id, PageCheck { nombre, pb }) {
+            let saved = if *only_dots {
+                imgcheck::store_dots(&book, &r.id, found)
+            } else {
+                imgcheck::store(&book, &r.id, PageCheck { nombre, pb, dots: Some(found), ..Default::default() })
+            };
+            if let Err(e) = saved {
                 failed = Some(e);
                 break;
             }
@@ -141,7 +167,7 @@ mod tests {
         let s = run(&settings, &dir, &AtomicBool::new(false), |_, _| {}).unwrap();
         println!("{s:?} {:.0}秒", t.elapsed().as_secs_f64());
         for i in tombinder_core::proof::check(&dir, &Default::default()).unwrap() {
-            if i.kind == "pb" || i.kind == "order" {
+            if ["pb", "order", "dot"].contains(&i.kind.as_str()) {
                 println!("{} {} {}【{}】{} {:?} {}", i.kind, i.id, i.before, i.matched, i.after, i.fixes, i.reason);
             }
         }

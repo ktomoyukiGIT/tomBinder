@@ -12,7 +12,9 @@ const PF = {
   obs: null, // 切り抜きの画像は見えてから読み込む
   focus: null, // 対照編集から戻ったときに出す箇所
   img: null, // 「画像で調べる」の途中（{ dir, done, total }）
-  reread: new Map(), // 字が少ない行を読み直した候補（「ページ|行|今の読み」→ { fixes, good }）。調べ直しても残す
+  // 読み直した行（「ページ|行|今の読み」→ { fixes, good }）。調べ直しても残す。
+  // 括弧の対の候補は image_check.json にあり（proof_book の places）、ここには読み直したことだけを残す
+  reread: new Map(),
 };
 
 /** 種類と、画面での呼び名 */
@@ -23,6 +25,7 @@ const PF_KINDS = [
   ["space", "空白"],
   ["bar", "｜とルビ"],
   ["range", "範囲の注記"],
+  ["indent", "字下げ"],
   ["broken", "崩れたページ"],
   ["bracket", "括弧の対"],
   ["width", "全角半角"],
@@ -30,6 +33,7 @@ const PF_KINDS = [
   ["ruby", "ルビの小さいかな"],
   ["number", "章番号の並び"],
   ["short", "字が少ない"],
+  ["dot", "・の抜け"],
   ["pb", "パ行・バ行"],
   ["order", "ページの順"],
 ];
@@ -71,9 +75,10 @@ async function pfRun() {
     // 読み直した候補を戻す（行が変わっていなければ）。よさそうな候補のあるものにはチェックを付ける
     PF.issues.forEach((h, k) => {
       const r = PF.reread.get(pfRereadKey(h));
-      if (!r) return;
-      h.fixes = r.fixes;
-      h.good = r.good;
+      if (!r || !pfRereadable(h)) return;
+      if (h.kind === "short") h.fixes = r.fixes;
+      h.good = h.kind === "short" ? r.good : h.places.length;
+      r.good = h.good;
       if (r.good) PF.checked.add(k);
     });
     pfRender();
@@ -156,7 +161,8 @@ function pfRow(h, k) {
     else PF.checked.delete(k);
     pfButtons();
   };
-  row.append(ck, pfCrop(h));
+  const cur = pfTarget(h, PF.choice.get(k));
+  row.append(ck, pfCrop(cur.place ? cur : h));
   const info = document.createElement("div");
   info.className = "sr-info";
   const where = h.kind === "broken" || h.kind === "order" ? `${h.index + 1}ページ` : `${h.index + 1}ページ・${h.line + 1}行目`;
@@ -165,7 +171,8 @@ function pfRow(h, k) {
     (h.status === "確認済み" ? ' <span class="sr-done">✓ 確認済み</span>' : "") +
     (h.group_ok ? " ・この本ではどちらでもよい語" : h.ok ? " ・「正しい」にした所" : "") +
     `</div><div class="pf-reason">${srEsc(h.reason)}</div>` +
-    `<div class="sr-ctx">${srEsc(h.before)}<mark>${h.join ? "⏎" : srEsc(h.matched)}</mark>${srEsc(h.after)}</div>`;
+    `<div class="sr-ctx">${srEsc(h.before)}<mark>${h.join ? "⏎" : h.kind === "dot" ? "・" : srEsc(h.matched)}</mark>${srEsc(h.after)}</div>`;
+  if (cur.place) info.append(pfPlaceText(cur));
   const acts = document.createElement("div");
   acts.className = "pf-acts";
   const btn = (label, title, fn) => {
@@ -183,11 +190,24 @@ function pfRow(h, k) {
   };
   if (h.join) {
     btn("つなぐ", "この行を次の行につなぐ（ここで段落を切らない）", () => pfFix([k]));
+  } else if (h.places.length) {
+    // 抜けた括弧を足す所が2つ以上なら、押して選ぶ（切り抜きと文も、その所に変わる）
+    if (h.places.length > 1) {
+      h.places.forEach((p, c) => {
+        const b = btn(`${p.before.slice(-4)}${p.fixes[0]}${p.after.slice(0, 4)}`, "ここに足す", () => {
+          PF.choice.set(k, c);
+          row.replaceWith(pfRow(h, k));
+        });
+        b.classList.add("cand");
+        b.classList.toggle("on", (PF.choice.get(k) || 0) === c);
+      });
+    }
+    btn(`足す → ${cur.to}`, "画像を読み直して見つけた括弧を足す", () => pfFix([k]));
   } else if (h.fixes.length) {
     // 候補が2つ以上なら、押して選ぶ（選んだものを「直す」で入れる）
     if (h.fixes.length > 1) {
       h.fixes.forEach((f, c) => {
-        const b = btn(f === "" ? "（消す）" : f, "この候補にする", () => {
+        const b = btn(pfLabel(h, f), "この候補にする", () => {
           PF.choice.set(k, c);
           for (const x of acts.querySelectorAll(".cand")) x.classList.toggle("on", x === b);
         });
@@ -196,13 +216,14 @@ function pfRow(h, k) {
       });
     }
     const to = h.fixes[0];
-    btn(h.fixes.length > 1 ? "直す" : `直す → ${to === "" ? "（消す）" : to}`, "選んだ候補で直す", () => pfFix([k]));
-  } else if (h.kind === "short" && h.good == null) {
-    btn("読み直す", "切り抜き方を変えて読み直し、読み落としのない読みを候補に出す（NDLOCR-Lite）", () => pfReread([k]));
+    const tip = h.kind === "indent" ? "選んだ字数で字下げの注記を入れ、「段落の頭」と行のつながりも付け直す" : "選んだ候補で直す";
+    btn(h.fixes.length > 1 ? "直す" : `直す → ${pfLabel(h, to)}`, tip, () => pfFix([k]));
+  } else if (pfRereadable(h) && h.good == null) {
+    btn("読み直す", h.kind === "short" ? "切り抜き方を変えて読み直し、読み落としのない読みを候補に出す（NDLOCR-Lite）" : "この行と、続きの行を画像で読み直し、抜けた括弧を探す（NDLOCR-Lite）", () => pfReread([k]));
   } else {
     const n = document.createElement("span");
     n.className = "pf-reason";
-    n.textContent = h.kind === "order" ? "画像のファイルの並びを確かめてください" : h.kind === "short" ? "読み直しても候補がありませんでした。対照編集で直してください" : "対照編集で直してください";
+    n.textContent = h.kind === "order" ? "画像のファイルの並びを確かめてください" : pfRereadable(h) ? "読み直しても候補がありませんでした。対照編集で直してください" : "対照編集で直してください";
     acts.append(n);
   }
   if (h.kind === "short" && h.good === 0 && h.fixes.length) {
@@ -235,9 +256,10 @@ function pfRow(h, k) {
   return row;
 }
 
-/** 切り抜き。崩れたページはページ全体を小さく、パ行・バ行は字を大きく並べる */
+/** 切り抜き。崩れたページはページ全体を小さく、字下げは行の頭のまわりをまとめて、パ行・バ行は字を大きく並べる */
 function pfCrop(h) {
   if (h.kind === "pb") return pbCompare(h, PF.obs);
+  if (h.area) return pfArea(h, PF.obs, 240);
   if (h.kind !== "broken") return srCrop(h, PF.obs);
   const d = document.createElement("div");
   d.className = "pf-page";
@@ -252,7 +274,7 @@ function pfButtons() {
   const nok = sel.filter((k) => !PF.issues[k].ok).length; // group_ok は ok も true
   $("pf-fix-sel").disabled = !nfix || PF.busy;
   $("pf-fix-sel").textContent = nfix ? `選んだ所を直す（${nfix}か所）` : "選んだ所を直す";
-  const nre = sel.filter((k) => PF.issues[k].kind === "short").length;
+  const nre = sel.filter((k) => pfRereadable(PF.issues[k])).length;
   $("pf-reread-sel").disabled = !nre || PF.busy;
   $("pf-reread-sel").textContent = nre ? `選んだ所を読み直す（${nre}行）` : "選んだ所を読み直す";
   $("pf-ok-sel").disabled = !nok || PF.busy;
@@ -265,7 +287,12 @@ function pfButtons() {
 
 /** 候補で直せる（または、つなげる）箇所か */
 function pfFixable(h) {
-  return h.join || h.fixes.length > 0;
+  return h.join || h.fixes.length > 0 || h.places.length > 0;
+}
+
+/** 画像を読み直して候補を探せる箇所か（字が少ない行と、相手のない括弧） */
+function pfRereadable(h) {
+  return h.kind === "short" || h.reads.length > 0;
 }
 
 /** 選んだ候補で直す・つなぐ（調べたあとで変わったページは直さずに知らせる） */
@@ -275,9 +302,9 @@ async function pfFix(ks) {
   const items = ks
     .filter((k) => pfFixable(PF.issues[k]))
     .map((k) => {
-      const h = PF.issues[k];
-      const fix = { id: h.id, line: h.line, start: h.start, end: h.end, text: h.text, split: h.split };
-      return h.join ? { ...fix, to: "", join: true } : { ...fix, to: h.fixes[PF.choice.get(k) || 0] };
+      const h = pfTarget(PF.issues[k], PF.choice.get(k));
+      const fix = { id: h.id, line: h.line, start: h.start, end: h.end, text: h.text, split: h.split, rows: h.rows };
+      return h.join ? { ...fix, to: "", join: true } : { ...fix, to: h.to };
     });
   if (!items.length) return;
   await pfDo(async () => {
@@ -292,14 +319,14 @@ async function pfFix(ks) {
 }
 
 function pfRereadKey(h) {
-  return `${h.id}|${h.line}|${h.text}`;
+  return `${h.kind}|${h.id}|${h.line}|${h.text}${h.kind === "short" ? "" : `|${h.start}`}`;
 }
 
-/** 字が少ない行を読み直し、候補を出す（ファイルは変えない。直すのは「直す」で） */
+/** 字が少ない行と、相手のない括弧のある行を読み直し、候補を出す（ファイルは変えない。直すのは「直す」で） */
 async function pfReread(ks) {
   const b = currentBook();
   if (!b || PF.busy) return;
-  const hs = ks.map((k) => PF.issues[k]).filter((h) => h.kind === "short");
+  const hs = ks.map((k) => PF.issues[k]).filter(pfRereadable);
   if (!hs.length) return;
   PF.busy = true;
   pfButtons();
@@ -309,16 +336,20 @@ async function pfReread(ks) {
       pfMsg("今のページを保存できなかったので、読み直しませんでした", "err");
       return;
     }
-    const res = await invoke("proof_reread", { dir: b.dir, items: hs.map((h) => [h.id, h.line]) });
-    let good = 0;
+    const short = hs.filter((h) => h.kind === "short");
+    const reads = hs.filter((h) => h.kind !== "short").flatMap((h) => h.reads);
+    const res = short.length ? await invoke("proof_reread", { dir: b.dir, items: short.map((h) => [h.id, h.line]) }) : [];
+    if (reads.length) await invoke("proof_reread_brackets", { dir: b.dir, items: reads });
+    const keys = hs.map(pfRereadKey);
     for (const h of hs) {
       const r = res.find((r) => r.id === h.id && r.line === h.line) || { fixes: [], good: 0 };
       PF.reread.set(pfRereadKey(h), { fixes: r.fixes, good: r.good });
-      if (r.good) good++;
     }
     PF.busy = false;
     await pfRun();
-    pfMsg(`${hs.length}行を読み直しました。${good}行に、読み落としのない読み（今の読みを含み、字数が枠に合うもの）が見つかりました。画像と見比べて「直す」（チェックの付いた所は「選んだ所を直す」）`);
+    // 括弧の候補の有無は、調べ直したときに分かる
+    const good = keys.filter((x) => PF.reread.get(x).good).length;
+    pfMsg(`${hs.length}か所を読み直しました。${good}か所に候補（読み落としのない読み・抜けた括弧）が見つかりました。画像と見比べて直してください（チェックの付いた所は「選んだ所を直す」）`);
   } catch (e) {
     pfMsg(String(e), "err");
   } finally {
@@ -333,7 +364,7 @@ listen("proof-reread-progress", (ev) => {
   if (PF.busy && total) pfMsg(`読み直しています…（${done}／${total}ページ）`);
 });
 
-// ───────── 画像で調べる（ページの順・パ行とバ行） ─────────
+// ───────── 画像で調べる（ページの順・パ行とバ行・「・」の抜け） ─────────
 
 /** ボタンの表示：まだ調べていないページの数・途中なら進み具合（押すとやめる） */
 async function pfImgButton() {
@@ -380,8 +411,8 @@ async function pfImgCheck() {
   if (currentBook()?.dir !== b.dir || !$("dlg-proof").open) return;
   if (!PF.busy) await pfRun();
   else pfImgButton();
-  const n = PF.issues.filter((h) => h.kind === "pb" || h.kind === "order").length;
-  pfMsg(cls ? msg : `${msg}「パ行・バ行」「ページの順」は${n}か所です`, cls);
+  const n = PF.issues.filter((h) => ["pb", "order", "dot"].includes(h.kind)).length;
+  pfMsg(cls ? msg : `${msg}「・の抜け」「パ行・バ行」「ページの順」は${n}か所です`, cls);
 }
 
 listen("proof-image-progress", (ev) => {

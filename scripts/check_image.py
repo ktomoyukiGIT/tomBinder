@@ -1,14 +1,16 @@
-"""tomBinder：校正のために、画像を調べる（校正の「ページの順」「パ行・バ行」。仕様書15章）。
+"""tomBinder：校正のために、画像を調べる（校正の「ページの順」「パ行・バ行」「・の抜け」。仕様書15章）。
 
 NDLOCR-Lite の文字認識モデル（PARSeq 30／50／100字用）で、ページごとに
 - ノンブル（ページ番号）を読む
 - パ行・バ行の字を、前後2字ずつの短い切り抜きで読み直し、反対の字（パ ↔ バ）とどちらが確からしいかを比べる
   （行をまるごと読むと、長い行は字が縮んで、濁点と半濁点が見分けられないことがある。ndlocr-lite の課題72）
+- カタカナの続く行を読み直す（読み直しにだけある「・」は、アプリの側で探す）
 
 使い方：python check_image.py --src <ndlocr-lite/src>   （標準入力に JSON）
   入力  {"jobs": [{"id": "0001", "image": "…", "nombre": [x, y, w, h] か null,
-                   "lines": [{"box": […], "text": "画像にある字だけの行", "at": [[3, "ボ"]]}]}]}
-  出力  1ページごとに1行。{"id": "0001", "nombre": "12", "pb": [[行, 何文字目か, 点]]}
+                   "lines": [{"box": […], "text": "画像にある字だけの行", "at": [[3, "ボ"]]}],
+                   "dots": [[x, y, w, h]]}]}
+  出力  1ページごとに1行。{"id": "0001", "nombre": "12", "pb": [[行, 何文字目か, 点]], "dots": ["読み"]}
         点は反対の字のほうが確からしいほど大きい（0より大きければ、読み違いらしい）。判定できない字は出さない
         読めない画像のページは {"id": "0001", "error": "…"}
 """
@@ -21,7 +23,7 @@ import unicodedata
 import cv2
 import numpy as np
 
-from ndl_models import load_models
+from ndl_models import load_models, read_wide
 
 # 30字用のモデルがこれより強く今の字だと言えば、ほかのモデルには聞かない（速さのため。結果は変わらない）
 SURE = -4.0
@@ -111,7 +113,8 @@ def main():
                 d = pb_score(recs, index, rgb, ln["box"], ln["text"], i, other)
                 if d is not None:
                     pb.append([k, i, round(d, 1)])
-        print(json.dumps({"id": job["id"], "nombre": nombre, "pb": pb}), flush=True)
+        dots = [read_wide(recs, img, box) for box in job.get("dots", [])]
+        print(json.dumps({"id": job["id"], "nombre": nombre, "pb": pb, "dots": dots}, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":

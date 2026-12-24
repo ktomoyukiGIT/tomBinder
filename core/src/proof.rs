@@ -20,12 +20,15 @@
 //! - ruby：ルビの小さいかなの読み違い（しゆよう・シヤフト）。音の並びから、小さいかなに直した形を候補に出す
 //! - number：番号だけの章の見出しが、前後の番号の並びに合わない（1・22・3）
 //! - order：ノンブルの並びが合わないページ（順番違い・抜け）。知らせるだけ
-//! - pb：パ行・バ行の読み違い（ロポット）。order と pb は、Mac で画像を調べた結果（imgcheck.rs）から出す
+//! - dot：「・」の抜け（メイロブソン → メイ・ロブソン）
+//! - indent：字下げのまとまり（本文より下がった行の続き）に、字下げの注記がない。直すと注記を入れ、「段落の頭」とつながりも付け直す（indents.rs）
+//! - pb：パ行・バ行の読み違い（ロポット）。order・dot・pb は、Mac で画像を調べた結果（imgcheck.rs）から出す
 //!
 //! 注記（［＃…］）とルビ（《…》）の中は見ない（ruby だけはルビの中を見る）。柱・ノンブルの行は見ない。
 //! 「これは正しい」とした箇所は、ページの proof_ok に印（Issue の key）を残して、次から出さない。
 
 use crate::convert::{fix_line, is_skipped_role, Page};
+use crate::indents::Row;
 use crate::library::{read_page_full, write_page};
 use crate::project::Book;
 use serde::{Deserialize, Serialize};
@@ -90,6 +93,14 @@ pub struct Issue {
     pub chars: usize,
     /// その行に「読み直す」の印があるか（Android で付けて、Mac の「印の行を読み直す」で読む）
     pub flag: bool,
+    /// 相手のない括弧で、抜けた相手がありそうな行（ページの id, 行）。「読み直す」で読む
+    pub reads: Vec<(String, usize)>,
+    /// 読み直して見つけた、抜けた括弧を足す所（reads のどれかの行。fixes に足す記号）
+    pub places: Vec<Issue>,
+    /// 字下げのまとまりの行（直すとき、まとめて直す）
+    pub rows: Vec<Row>,
+    /// 切り抜きに見せる範囲（ないときは、行の枠と字の位置から決める）
+    pub area: Option<[i32; 4]>,
 }
 
 /// 1行の中で見つけたもの
@@ -638,6 +649,10 @@ impl Ctx<'_> {
             bbox,
             chars: 1,
             flag: false,
+            reads: vec![],
+            places: vec![],
+            rows: vec![],
+            area: None,
         }
     }
 
@@ -679,6 +694,10 @@ impl Ctx<'_> {
             bbox: l.bbox,
             chars: cs.len(),
             flag: l.flag.is_some(),
+            reads: vec![],
+            places: vec![],
+            rows: vec![],
+            area: None,
         }
     }
 }
@@ -789,9 +808,15 @@ fn lookalike(cs: &[char], i: usize, forward: bool) -> Option<usize> {
     None
 }
 
-/// 括弧の対（段落で見る）。(ページの番号, 行, 見つけたもの, つなぐ) を返す。
+/// 括弧の対で見つけたもの：(ページの番号, 行, 見つけたもの, つなぐ, 抜けた相手がありそうな行（ページの番号, 行）)
+type Bracket = (usize, usize, Found, bool, Vec<(usize, usize)>);
+
+/// 抜けた相手を探す行の数（指摘の行と、そこから段落の中で先（閉じなら前）の行）
+const READS: usize = 8;
+
+/// 括弧の対（段落で見る）。
 /// つなぐ（段落の切れ目の間違い）は、Found の fixes[0] に次の段落の頭の文を入れる（前後の文に出す）
-fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<(usize, usize, Found, bool)> {
+fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<Bracket> {
     use std::collections::HashMap;
     // 段落の字ごとに、どのページ・行の何個目のその字か（括弧の字だけ）。binder は括弧の字を足しも消しもしないので、
     // 行の中で同じ字を数えれば、行の中の位置に戻せる
@@ -801,6 +826,8 @@ fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<
         /// 行の中の位置に戻すための、もとの字（cs は〝〟の向きを直したもの）
         orig: Vec<char>,
         at: Vec<Option<(usize, usize, usize)>>,
+        /// 字ごとの (ページ, 行)
+        rows: Vec<(usize, usize)>,
         last: Option<(usize, usize)>,
         kind: String,
     }
@@ -809,6 +836,7 @@ fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<
         let mut cs = Vec::new();
         let mut orig = Vec::new();
         let mut at = Vec::new();
+        let mut rows = Vec::new();
         let mut last = None;
         for pc in &para.pieces {
             let Some(line) = pc.line else { continue };
@@ -816,6 +844,7 @@ fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<
             let lone = pc.text.trim().chars().all(|c| c == '(' || c == ')' || c.is_whitespace());
             for c in pc.text.chars() {
                 orig.push(c);
+                rows.push((pc.page, line));
                 if (c == '(' || c == ')') && !lone {
                     cs.push('\u{0}');
                     at.push(None);
@@ -836,7 +865,7 @@ fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<
             }
         }
         if !cs.is_empty() {
-            ps.push(P { orig, cs, at, last, kind: para.kind.clone() });
+            ps.push(P { orig, cs, at, rows, last, kind: para.kind.clone() });
         }
     }
     // 段落の字の位置 → (ページ, 行, 行の中の字の位置)
@@ -846,7 +875,21 @@ fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<
         let k = text.chars().enumerate().filter(|&(_, c)| c == p.orig[i]).nth(n - 1)?.0;
         Some((page, line, k))
     };
-    let mut out = Vec::new();
+    // 段落の i 文字目の行から、後ろ（閉じなら前）へ READS 行
+    let reads = |p: &P, i: usize, back: bool| -> Vec<(usize, usize)> {
+        let mut v: Vec<(usize, usize)> = Vec::new();
+        let it: Box<dyn Iterator<Item = &(usize, usize)>> = if back { Box::new(p.rows[..=i].iter().rev()) } else { Box::new(p.rows[i..].iter()) };
+        for r in it {
+            if !v.contains(r) {
+                if v.len() == READS {
+                    break;
+                }
+                v.push(*r);
+            }
+        }
+        v
+    };
+    let mut out: Vec<Bracket> = Vec::new();
     // 〝〟の向きの逆転：引用の中の「！　〝」の〝は閉じのはず（取り込みで空白が入って開きに読まれた）。
     // そこから段落の終わりまでの〝〟を、閉じ・開き・閉じ…と並べ直した形を候補に出し、括弧の対もその形で見る
     for p in ps.iter_mut() {
@@ -889,7 +932,7 @@ fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<
             let s0 = (0..a.len()).find(|&k| a[k] != b[k]).unwrap_or(0);
             let e0 = (0..a.len()).rev().find(|&k| a[k] != b[k]).map_or(s0, |k| k + 1);
             let to: String = b[s0..e0].iter().filter(|&&c| c != '\u{0}').collect();
-            out.push((page, line, found("bracket", "〝〟の向きが逆になっている？（！？のあとの〝から）", s0, e0, vec![to]), false));
+            out.push((page, line, found("bracket", "〝〟の向きが逆になっている？（！？のあとの〝から）", s0, e0, vec![to]), false, vec![]));
         }
         for (n, &i) in quotes[from..].iter().enumerate() {
             p.cs[i] = if n % 2 == 0 { '〟' } else { '〝' };
@@ -910,7 +953,7 @@ fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<
                     if let Some((page, line, ch)) = locate(p, i) {
                         {
                             let w = wide_paren(p.cs[i]);
-                            out.push((page, line, found("bracket", &format!("半角の{}（全角の{}と対）", p.cs[i], p.cs[j]), ch, ch + 1, vec![w.to_string()]), false));
+                            out.push((page, line, found("bracket", &format!("半角の{}（全角の{}と対）", p.cs[i], p.cs[j]), ch, ch + 1, vec![w.to_string()]), false, vec![]));
                         }
                     }
                 }
@@ -942,7 +985,7 @@ fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<
                             let len = pages.get(page).and_then(|x| x.as_ref()).and_then(|x| x.lines.get(line)).map_or(0, |l| l.text.chars().count());
                             let head: String = n.orig.iter().take(CONTEXT).collect();
                             let reason = format!("{o}が次の段落で閉じている（段落の切れ目の間違い？）");
-                            out.push((page, line, found("bracket", &reason, len, len, vec![head]), true));
+                            out.push((page, line, found("bracket", &reason, len, len, vec![head]), true, vec![]));
                         }
                         continue;
                     }
@@ -952,12 +995,12 @@ fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<
             if let Some(j) = lookalike(&p.cs, i, true) {
                 if let Some((page, line, ch)) = locate(p, j) {
                     let (w, r) = (p.cs[j], closer_of(o).unwrap());
-                    out.push((page, line, found("bracket", &format!("{w}は{r}の読み違い？（前の{o}と対）"), ch, ch + 1, vec![r.to_string()]), false));
+                    out.push((page, line, found("bracket", &format!("{w}は{r}の読み違い？（前の{o}と対）"), ch, ch + 1, vec![r.to_string()]), false, vec![]));
                     continue;
                 }
             }
             if let Some((page, line, ch)) = locate(p, i) {
-                out.push((page, line, found("bracket", &format!("{o}が閉じていない"), ch, ch + 1, vec![]), false));
+                out.push((page, line, found("bracket", &format!("{o}が閉じていない"), ch, ch + 1, vec![]), false, reads(p, i, false)));
             }
         }
         for &i in &extra {
@@ -967,12 +1010,12 @@ fn bracket_issues(paras: &[crate::binder::Para], pages: &[Option<Page>]) -> Vec<
             if let Some(j) = lookalike(&p.cs, i, false) {
                 if let Some((page, line, ch)) = locate(p, j) {
                     let w = p.cs[j];
-                    out.push((page, line, found("bracket", &format!("{w}は{o}の読み違い？（後ろの{c}と対）"), ch, ch + 1, vec![o.to_string()]), false));
+                    out.push((page, line, found("bracket", &format!("{w}は{o}の読み違い？（後ろの{c}と対）"), ch, ch + 1, vec![o.to_string()]), false, vec![]));
                     continue;
                 }
             }
             if let Some((page, line, ch)) = locate(p, i) {
-                out.push((page, line, found("bracket", &format!("{c}の前に{o}がない"), ch, ch + 1, vec![]), false));
+                out.push((page, line, found("bracket", &format!("{c}の前に{o}がない"), ch, ch + 1, vec![]), false, reads(p, i, true)));
             }
         }
     }
@@ -1096,6 +1139,28 @@ fn width_issues(pages: &[Option<Page>], keep: &[String]) -> Vec<(usize, usize, F
     out
 }
 
+/// 読み直して見つけた括弧（imgcheck の brackets）のうち、page の line 行目にあって、相手のない括弧 lone と対になるもの：
+/// [start, end) と足す記号。lone と同じ行（same）なら、開きの後ろ・閉じの前だけ（at は lone の位置）
+fn missing_partner(page: &Page, check: Option<&crate::imgcheck::PageCheck>, line: usize, lone: &str, same: bool, at: usize) -> Vec<(usize, usize, String)> {
+    let Some(c) = lone.chars().next().map(wide_paren) else { return vec![] };
+    let (Some(want), closes) = (closer_of(c).or(opener_of(c)), closer_of(c).is_some()) else { return vec![] };
+    let quote = |c: char| c == '〝' || c == '〟';
+    let mut out = Vec::new();
+    for m in check.iter().flat_map(|c| &c.brackets) {
+        // 〝〟は向きが決まらないまま覚えているので、対になる向きにする
+        let to: String = m.to.chars().map(|x| if quote(x) && quote(want) { want } else { x }).collect();
+        if !to.contains(want) {
+            continue;
+        }
+        let m = crate::missing::Miss { to: to.clone(), ..m.clone() };
+        let Some((l, s, e)) = crate::missing::place(page, &m) else { continue };
+        if l == line && (!same || (if closes { s > at } else { s <= at })) && !out.iter().any(|(a, _, _)| *a == s) {
+            out.push((s, e, to));
+        }
+    }
+    out
+}
+
 /// 本全体の怪しい所
 pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
     let book = Book::open(dir)?;
@@ -1104,12 +1169,17 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
     let mut opens: Vec<Open> = Vec::new();
     // 範囲の注記は、本の頭から順に見る（未確認のページだけのときも、数えるのは全ページ）
     let mut range_issues: Vec<(usize, usize, Found)> = Vec::new();
+    // 字下げ・地付きなどの注記がもうある行と、崩れたページの行（字下げのまとまりとして出さない）
+    let mut noted: std::collections::HashSet<(usize, usize)> = Default::default();
+    let mut in_noted = false;
+    let placed = |o: &Open| ["字下げ", "地付き", "字上げ", "中央揃え"].iter().any(|w| o.body.contains(w));
     for (index, page) in pages.iter().enumerate() {
         let Some(page) = page else { continue };
         let skip = opt.todo_only && page.status == "確認済み";
         let ctx = Ctx { book: &book, index, id: &book.project.pages[index].id, page };
         let broken = broken_page(page);
         let pitch = char_pitch(page);
+        let last = crate::convert::last_text_line(&page.lines);
         if !skip {
             if let Some((short, all)) = broken {
                 if let Some(k) = page.lines.iter().position(|l| !is_skipped_role(&l.role) && !l.text.trim().is_empty()) {
@@ -1155,10 +1225,19 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
                     out.push(ctx.issue(k, found("short", &reason, 0, l.text.chars().count(), fixes)));
                 }
             }
+            // ［＃○字下げ］などで始まる段落は、つながっている続きの行も
+            in_noted = crate::binder::starts_with_para_head(&l.text) || in_noted;
+            if broken.is_some() || in_noted {
+                noted.insert((index, k));
+            }
+            in_noted &= if Some(k) == last { page.continues } else { l.joins == Some(true) };
             let cs: Vec<char> = l.text.chars().collect();
             for (s, e, body) in notes(&cs) {
                 if body.starts_with("ここから") {
                     opens.push(Open { index, line: k, start: s, end: e, body });
+                    if opens.last().map_or(false, placed) {
+                        noted.insert((index, k));
+                    }
                 } else if body.starts_with("ここで") && body.ends_with("終わり") {
                     let what = &body["ここで".len()..body.len() - "終わり".len()];
                     match opens.pop() {
@@ -1168,6 +1247,14 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
                             k,
                             found("range", &format!("始まり（［＃{}］）と種類が違う", o.body), s, e, vec![]),
                         )),
+                        Some(o) if placed(&o) => {
+                            // 範囲の中の行。終わりのない範囲は、始まりの行だけを数える（1つの閉じ忘れで、後ろが全部出なくならないように）
+                            for p in o.index..=index {
+                                let from = if p == o.index { o.line } else { 0 };
+                                let to = if p == index { k + 1 } else { pages[p].as_ref().map_or(0, |x| x.lines.len()) };
+                                noted.extend((from..to).map(|l| (p, l)));
+                            }
+                        }
                         Some(_) => {}
                     }
                 }
@@ -1197,11 +1284,29 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
             let reason = format!("画像を短く切って読み直すと「{to}」（パ行・バ行の読み違い？）");
             range_issues.push((index, line, found("pb", &reason, at, at + 1, vec![to.to_string()])));
         }
+        for (line, s, e) in c.dots.iter().flatten().filter_map(|m| crate::missing::place(page, m)) {
+            range_issues.push((index, line, found("dot", "画像を読み直すと、ここに「・」がある（「・」の抜け？）", s, e, vec!["・".into()])));
+        }
     }
     let mut joins = Vec::new();
-    for (index, line, f, join) in bracket_issues(&crate::binder::build_book(&book).paras, &pages) {
+    for (index, line, f, join, reads) in bracket_issues(&crate::binder::build_book(&book).paras, &pages) {
         if join {
             joins.push((index, line, f));
+        } else if !reads.is_empty() {
+            let Some(page) = &pages[index] else { continue };
+            if opt.todo_only && page.status == "確認済み" {
+                continue;
+            }
+            let ctx = |i: usize, page| Ctx { book: &book, index: i, id: &book.project.pages[i].id, page };
+            let mut is = ctx(index, page).issue(line, f);
+            for &(pi, li) in &reads {
+                let Some(p) = &pages[pi] else { continue };
+                for (s, e, to) in missing_partner(p, checks.get(&book.project.pages[pi].id), li, &is.matched, (pi, li) == (index, line), is.start) {
+                    is.places.push(ctx(pi, p).issue(li, found("bracket", "", s, e, vec![to])));
+                }
+            }
+            is.reads = reads.iter().map(|&(pi, li)| (book.project.pages[pi].id.clone(), li)).collect();
+            out.push(is);
         } else {
             range_issues.push((index, line, f));
         }
@@ -1225,6 +1330,30 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
         // 前後の文：この行の終わりと、次の段落の頭
         is.after = after;
         is.join = true;
+        out.push(is);
+    }
+    for b in crate::indents::find(&pages, &|p, l| noted.contains(&(p, l))) {
+        let (index, line, _) = b.rows[0];
+        let Some(page) = &pages[index] else { continue };
+        if opt.todo_only && page.status == "確認済み" {
+            continue;
+        }
+        let (n, (last, end, _)) = (b.count(), b.rows[b.rows.len() - 1]);
+        let to = if last == index { format!("{}行目", end + 1) } else { format!("{}ページ・{}行目", last + 1, end + 1) };
+        let reason = if n == 1 {
+            format!("約{}字下がった行（字下げの注記がない）", b.sizes[0])
+        } else {
+            format!("約{}字下がった行が{n}行続く（{to}まで。字下げの注記がない）", b.sizes[0])
+        };
+        let fixes = b.sizes.iter().map(|&s| crate::indents::note(s, n)).collect();
+        let ctx = Ctx { book: &book, index, id: &book.project.pages[index].id, page };
+        let mut is = ctx.issue(line, found("indent", &reason, 0, 0, fixes));
+        is.area = Some(b.area);
+        is.rows = b
+            .rows
+            .iter()
+            .filter_map(|&(p, l, off)| Some(Row { id: book.project.pages[p].id.clone(), line: l, text: pages[p].as_ref()?.lines[l].text.clone(), off }))
+            .collect();
         out.push(is);
     }
     let keep: &[String] = if opt.with_ok { &[] } else { &book.project.proof_ok };
@@ -1269,6 +1398,9 @@ pub struct Fix {
     /// 行をまたいで割れた二倍ダーシを、次の行の頭と一緒に直す（Issue の split）
     #[serde(default)]
     pub split: bool,
+    /// 字下げのまとまりの行（Issue の rows）。to は始まりの注記
+    #[serde(default)]
+    pub rows: Vec<Row>,
 }
 
 #[derive(Debug, Default, Serialize)]
@@ -1284,15 +1416,38 @@ pub struct FixOut {
 pub fn apply(dir: &Path, fixes: Vec<Fix>, by: &str) -> Result<FixOut, String> {
     let book = Book::open(dir)?;
     let mut out = FixOut::default();
-    let mut ids: Vec<String> = fixes.iter().map(|f| f.id.clone()).collect();
+    // 字下げのまとまりは、ページをまたいで1つ。どこかの行が変わっていたら、まとまりごと直さない
+    let (blocks, fixes): (Vec<Fix>, Vec<Fix>) = fixes.into_iter().partition(|f| !f.rows.is_empty());
+    let mut good: Vec<&Fix> = Vec::new();
+    let mut seen: std::collections::HashMap<&str, Page> = Default::default();
+    for f in &blocks {
+        let mut same = true;
+        for r in &f.rows {
+            if !seen.contains_key(r.id.as_str()) {
+                seen.insert(&r.id, read_page_full(&book, &r.id)?);
+            }
+            if seen[r.id.as_str()].lines.get(r.line).map_or(true, |l| l.text != r.text) {
+                same = false;
+                if !out.stale.contains(&r.id) {
+                    out.stale.push(r.id.clone());
+                }
+            }
+        }
+        if same {
+            good.push(f);
+        }
+    }
+    let mut ids: Vec<String> = fixes.iter().map(|f| f.id.clone()).chain(good.iter().flat_map(|f| f.rows.iter().map(|r| r.id.clone()))).collect();
     ids.sort();
     ids.dedup();
     for id in ids {
         let mut page = read_page_full(&book, &id)?;
         let mut fs: Vec<&Fix> = fixes.iter().filter(|f| f.id == id).collect();
         if fs.iter().any(|f| page.lines.get(f.line).map_or(true, |l| l.text != f.text)) {
-            out.stale.push(id);
-            continue;
+            if !out.stale.contains(&id) {
+                out.stale.push(id.clone());
+            }
+            fs.clear();
         }
         // 後ろから直す（前の位置が変わらないように）。重なる箇所は後ろのものだけ
         fs.sort_by(|a, b| (b.line, b.start).cmp(&(a.line, a.start)));
@@ -1300,7 +1455,8 @@ pub fn apply(dir: &Path, fixes: Vec<Fix>, by: &str) -> Result<FixOut, String> {
         let mut limit: Option<(usize, usize)> = None;
         for f in fs {
             if let Some((ln, s)) = limit {
-                if ln == f.line && f.end > s {
+                // 重なる箇所と、同じ所にもう一度足すもの
+                if ln == f.line && (f.end > s || (f.start == f.end && f.end == s)) {
                     continue;
                 }
             }
@@ -1338,7 +1494,19 @@ pub fn apply(dir: &Path, fixes: Vec<Fix>, by: &str) -> Result<FixOut, String> {
             limit = Some((f.line, f.start));
             n += 1;
         }
-        if n > 0 {
+        // 字下げのまとまり：ほかの直しのあとに、頭と終わりに注記を足す（行の中の位置を使わないので、ずれない）
+        let mut touched = n > 0;
+        for f in &good {
+            let rows: Vec<&Row> = f.rows.iter().filter(|r| r.id == id).collect();
+            if rows.is_empty() {
+                continue;
+            }
+            let open = f.rows[0].id == id;
+            crate::indents::apply(&mut page, &rows, &f.to, open, f.rows[f.rows.len() - 1].id == id);
+            n += open as usize;
+            touched = true;
+        }
+        if touched {
             page.edited_at = Some(crate::project::now_string());
             page.edited_by = Some(by.into());
             write_page(&book, &id, &page)?;
@@ -1542,7 +1710,7 @@ mod tests {
         assert_eq!(todo.iter().map(|i| i.kind.as_str()).collect::<Vec<_>>(), vec!["punct", "broken"]);
 
         // 候補で直す
-        let fix = |i: &Issue, to: &str| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: to.into(), join: false, split: false };
+        let fix = |i: &Issue, to: &str| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: to.into(), join: false, split: false, rows: vec![] };
         let out = apply(&dir, vec![fix(&all[0], "。"), fix(&all[1], "――")], "Mac").unwrap();
         assert_eq!((out.fixed, out.pages.len()), (2, 2));
         let book = Book::open(&dir).unwrap();
@@ -1620,7 +1788,7 @@ mod tests {
         assert_eq!(join.after, "切れている」と彼。");
 
         // つなぐ：ページの最後の行なので、次のページに続く
-        let fix = Fix { id: join.id.clone(), line: join.line, start: join.start, end: join.end, text: join.text.clone(), to: String::new(), join: true, split: false };
+        let fix = Fix { id: join.id.clone(), line: join.line, start: join.start, end: join.end, text: join.text.clone(), to: String::new(), join: true, split: false, rows: vec![] };
         assert_eq!(apply(&dir, vec![fix], "Mac").unwrap().fixed, 1);
         let book = Book::open(&dir).unwrap();
         let p1 = read_page_full(&book, "0001").unwrap();
@@ -1726,7 +1894,7 @@ mod tests {
         let all: Vec<Issue> = all.into_iter().filter(|i| i.kind == "bracket").collect();
         let got: Vec<(usize, &str, &str)> = all.iter().map(|i| (i.line, i.matched.as_str(), i.fixes[0].as_str())).collect();
         assert_eq!(got, vec![(0, "　〝", "〟"), (1, "〟チャーチル〝", "〝チャーチル〟")]);
-        let fixes = all.iter().map(|i| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: i.fixes[0].clone(), join: false, split: false }).collect();
+        let fixes = all.iter().map(|i| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: i.fixes[0].clone(), join: false, split: false, rows: vec![] }).collect();
         assert_eq!(apply(&dir, fixes, "Mac").unwrap().fixed, 2);
         let p = read_page_full(&Book::open(&dir).unwrap(), "0001").unwrap();
         assert_eq!(p.lines[0].text, "〝誰でしょうか？〟聞");
@@ -1863,7 +2031,7 @@ mod tests {
         let fixes: Vec<Fix> = all
             .iter()
             .filter(|i| i.index == 0)
-            .map(|i| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: i.fixes[0].clone(), join: false, split: i.split })
+            .map(|i| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: i.fixes[0].clone(), join: false, split: i.split, rows: vec![] })
             .collect();
         assert_eq!(apply(&dir, fixes, "Mac").unwrap().fixed, 2);
         assert_eq!(texts("0001"), ["話をして―", "―そう。", "だった――", "――そうか"]);
@@ -1910,6 +2078,69 @@ mod tests {
         assert!(run("n5", &["1", "22", "3"]).is_empty());
     }
 
+    /// 「・」の抜け：まれなカタカナの語のある行だけを読み、足す所を出す。前に調べた本は「・」だけを調べ足す
+    #[test]
+    fn missing_dots() {
+        use crate::imgcheck::{dot_asks, dot_hits, katakana_counts, pb_hit, store, store_dots, todo, PageCheck};
+        let l = |t| (t, t, "本文", false);
+        let lines = [l("これはメイロブソンとロポットだ"), l("ハリウッドの人"), l("ハリウッドの夜"), l("ハリウッドの朝"), l("ハリウッドの町"), l("コナンは走る")];
+        let dir = book_of("dot", &[("確認済み", &lines)]);
+        let book = Book::open(&dir).unwrap();
+        let page = read_page_full(&book, "0001").unwrap();
+        let asks = dot_asks(&page, &katakana_counts(std::iter::once(&page)));
+        assert_eq!(asks.iter().map(|a| a.1.as_str()).collect::<Vec<_>>(), ["これはメイロブソンとロポットだ"]);
+        // 前の版で調べた結果（dots がない）は残し、「・」だけを足す
+        let pb = pb_hit(asks[0].0, "これはメイロブソンとロポットだ", 11).into_iter().collect();
+        store(&book, "0001", PageCheck { pb, ..Default::default() }).unwrap();
+        assert_eq!(todo(&book), ["0001"]);
+        store_dots(&book, "0001", dot_hits(asks[0].0, &asks[0].1, "これはメイ・ロブソンと・ロボットだ")).unwrap();
+        assert!(todo(&book).is_empty());
+        let get = || -> Vec<Issue> { check(&dir, &Options::default()).unwrap().into_iter().filter(|i| i.kind == "dot" || i.kind == "pb").collect() };
+        let v = get();
+        assert_eq!(v.iter().map(|i| (i.kind.as_str(), i.start, i.end)).collect::<Vec<_>>(), [("dot", 5, 5), ("dot", 10, 10), ("pb", 11, 12)]);
+        // 正しい・まとめて直す
+        accept(&dir, vec![Accept { id: v[1].id.clone(), key: v[1].key.clone() }], true, "Mac").unwrap();
+        let v = get();
+        let fixes = v.iter().map(|i| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: i.fixes[0].clone(), join: false, split: false, rows: vec![] }).collect();
+        assert_eq!(apply(&dir, fixes, "Mac").unwrap().fixed, 2);
+        assert_eq!(read_page_full(&book, "0001").unwrap().lines[0].text, "これはメイ・ロブソンとロボットだ");
+        assert!(get().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 相手のない括弧：指摘の行の先（前）の行を読み直して、抜けた括弧を足す候補を出す
+    #[test]
+    fn bracket_places() {
+        use crate::imgcheck::{store_brackets, todo};
+        let lines: &[(&str, &str, &str, bool)] = &[
+            ("「映画があるのに、と", "「映画があるのに、と", "本文", true),
+            ("わかる？　わたしは言った。", "わかる？　わたしは言った。", "本文", false),
+            ("何も起きなかった。", "何も起きなかった。", "本文", false),
+            ("そうですよ」彼は言った。", "そうですよ」彼は言った。", "本文", false),
+        ];
+        let dir = book_of("brplace", &[("確認済み", lines)]);
+        let book = Book::open(&dir).unwrap();
+        let get = || -> Vec<Issue> { check(&dir, &Options::default()).unwrap().into_iter().filter(|i| i.kind == "bracket").collect() };
+        let v = get();
+        assert_eq!(v.iter().map(|i| (i.line, i.reads.iter().map(|r| r.1).collect::<Vec<_>>(), i.places.len())).collect::<Vec<_>>(), [(0, vec![0, 1], 0), (3, vec![3], 0)]);
+        let page = read_page_full(&book, "0001").unwrap();
+        let read = |i: usize, t: &str| crate::missing::find(page.lines[i].bbox, &page.lines[i].text, t, crate::missing::BRACKETS);
+        let found: Vec<_> = [read(1, "わかる？」わたしは言った。"), read(3, "「そうですよ」彼は言った。")].concat();
+        store_brackets(&book, vec![("0001".into(), page.lines.iter().map(|l| l.bbox).collect(), found)]).unwrap();
+        // 「画像で調べる」は、まだしていないまま
+        assert_eq!(todo(&book), ["0001"]);
+        let v = get();
+        let ps: Vec<(usize, usize, usize, &str)> = v.iter().flat_map(|i| &i.places).map(|p| (p.line, p.start, p.end, p.fixes[0].as_str())).collect();
+        assert_eq!(ps, [(1, 4, 5, "」"), (3, 0, 0, "「")]);
+        // 同じ所を2度選んでも、足すのは1回
+        let fix = |p: &Issue| Fix { id: p.id.clone(), line: p.line, start: p.start, end: p.end, text: p.text.clone(), to: p.fixes[0].clone(), join: false, split: false, rows: vec![] };
+        assert_eq!(apply(&dir, vec![fix(&v[0].places[0]), fix(&v[1].places[0]), fix(&v[1].places[0])], "Mac").unwrap().fixed, 2);
+        assert!(get().is_empty());
+        let page = read_page_full(&book, "0001").unwrap();
+        assert_eq!((page.lines[1].text.as_str(), page.lines[3].text.as_str()), ("わかる？」わたしは言った。", "「そうですよ」彼は言った。"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// 画像で調べた結果（imgcheck.rs）から出す：ページの順・パ行とバ行
     #[test]
     fn image_checks() {
@@ -1923,7 +2154,7 @@ mod tests {
         // 5ページ目（行がない）から 5・6 に戻っている
         for (i, n) in ["5", "6", "7", "8", "5", "6"].iter().enumerate() {
             let pb = if i == 0 { pb_hit([900, 100, 20, 800], "あのロポットと", 3).into_iter().collect() } else { vec![] };
-            store(&book, &format!("{:04}", i + 1), PageCheck { nombre: Some(Nombre { bbox: [1, 2, 3, 4], text: n.to_string() }), pb }).unwrap();
+            store(&book, &format!("{:04}", i + 1), PageCheck { nombre: Some(Nombre { bbox: [1, 2, 3, 4], text: n.to_string() }), pb, dots: Some(vec![]), ..Default::default() }).unwrap();
         }
         assert!(todo(&book).is_empty());
         let get = || -> Vec<Issue> { check(&dir, &Options::default()).unwrap().into_iter().filter(|i| i.kind == "pb" || i.kind == "order").collect() };
@@ -1934,7 +2165,7 @@ mod tests {
         // 調べただけではページのファイルは変わらない
         assert_eq!(std::fs::read_to_string(dir.join("pages/0001.json")).unwrap(), file);
         // 直す・正しい
-        let fix = Fix { id: v[0].id.clone(), line: v[0].line, start: v[0].start, end: v[0].end, text: v[0].text.clone(), to: "ボ".into(), join: false, split: false };
+        let fix = Fix { id: v[0].id.clone(), line: v[0].line, start: v[0].start, end: v[0].end, text: v[0].text.clone(), to: "ボ".into(), join: false, split: false, rows: vec![] };
         assert_eq!(apply(&dir, vec![fix], "Mac").unwrap().fixed, 1);
         accept(&dir, vec![Accept { id: v[1].id.clone(), key: v[1].key.clone() }], true, "Mac").unwrap();
         assert!(get().is_empty());
@@ -1942,5 +2173,100 @@ mod tests {
         crate::imgcheck::forget(&book, "0002").unwrap();
         assert_eq!(todo(&book), ["0002"]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 字下げのまとまり：ページをまたいで1つに。直すと注記・段落の頭・つながりが付く。注記のある所と、変わったページは触らない
+    #[test]
+    fn indents() {
+        let dir = std::env::temp_dir().join(format!("tombinder-proof-indents-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("pages")).unwrap();
+        std::fs::write(
+            dir.join("project.json"),
+            r#"{"format":1,"title":"試し","author":"","source_dir":"/x","created":"",
+               "pages":[{"id":"0001","image":"a.jpg","original":"a.jpg"},{"id":"0002","image":"b.jpg","original":"b.jpg"},
+                        {"id":"0003","image":"c.jpg","original":"c.jpg"}],"ocr":{"engine":"","finished":null}}"#,
+        )
+        .unwrap();
+        // 1字20px・下端は900。(下がった字数, 字数, 頭に付ける文字)
+        let page = |ls: &[(f32, usize, &str)]| {
+            let ls: Vec<String> = ls
+                .iter()
+                .enumerate()
+                .map(|(i, (off, n, head))| {
+                    let t = format!("{head}{}", "あ".repeat(*n));
+                    let y = 100 + (off * 20.0) as i32;
+                    format!(
+                        r#"{{"box":[{},{y},20,{}],"ocr":"{t}","text":"{t}","conf":0.9,"role":"本文","indent":{},"ruby":false,"joins":false}}"#,
+                        900 - i as i32 * 35,
+                        n * 20,
+                        *off > 0.7
+                    )
+                })
+                .collect();
+            format!(
+                r#"{{"image":"x","size":[1000,1000],"status":"未確認","continues":false,"marks":[],"blank_read":true,"lines":[{}]}}"#,
+                ls.join(",")
+            )
+        };
+        let body = (0.0, 40, "");
+        // 1ページ目の終わりの3行と、2ページ目の頭の2行が、2字下げのまとまり（1行目と5行目は段落の頭）
+        std::fs::write(dir.join("pages/0001.json"), page(&[body, body, body, (1.0, 39, ""), (3.0, 37, ""), (2.0, 38, ""), (2.0, 38, "")])).unwrap();
+        std::fs::write(dir.join("pages/0002.json"), page(&[(2.0, 10, ""), (3.0, 20, ""), body, body, body])).unwrap();
+        // もう注記のある所は出さない
+        std::fs::write(dir.join("pages/0003.json"), page(&[body, body, body, (2.0, 38, "［＃２字下げ］"), (2.0, 10, ""), body])).unwrap();
+        let mut p3 = read_page_full(&Book::open(&dir).unwrap(), "0003").unwrap();
+        p3.lines[3].joins = Some(true); // 注記のある段落の、続きの行
+        write_page(&Book::open(&dir).unwrap(), "0003", &p3).unwrap();
+        let find = || check(&dir, &Options::default()).unwrap().into_iter().filter(|i| i.kind == "indent").collect::<Vec<_>>();
+        let v = find();
+        assert_eq!(v.len(), 1);
+        assert_eq!((v[0].index, v[0].line, v[0].rows.len(), v[0].fixes[0].as_str()), (0, 4, 5, "［＃ここから２字下げ］"));
+        assert!(v[0].reason.contains("2ページ・2行目まで"));
+        let fix = Fix { id: v[0].id.clone(), line: v[0].line, start: 0, end: 0, text: v[0].text.clone(), to: v[0].fixes[0].clone(), join: false, split: false, rows: v[0].rows.clone() };
+
+        // 途中のページが変わっていたら、どのページも直さない
+        let keep = std::fs::read(dir.join("pages/0002.json")).unwrap();
+        std::fs::write(dir.join("pages/0002.json"), page(&[(2.0, 11, ""), (3.0, 20, ""), body, body, body])).unwrap();
+        let out = apply(&dir, vec![fix.clone()], "Mac").unwrap();
+        assert_eq!((out.fixed, out.stale), (0, vec!["0002".to_string()]));
+        std::fs::write(dir.join("pages/0002.json"), keep).unwrap();
+
+        let out = apply(&dir, vec![fix], "Mac").unwrap();
+        assert_eq!((out.fixed, out.pages.len()), (1, 2));
+        let book = Book::open(&dir).unwrap();
+        let (a, b) = (read_page_full(&book, "0001").unwrap(), read_page_full(&book, "0002").unwrap());
+        assert!(a.lines[4].text.starts_with("［＃ここから２字下げ］あ"));
+        assert!(b.lines[1].text.ends_with("あ［＃ここで字下げ終わり］"));
+        let of = |p: &Page, r: std::ops::Range<usize>| p.lines[r].iter().map(|l| (l.indent, l.joins == Some(true))).collect::<Vec<_>>();
+        assert_eq!(of(&a, 4..7), vec![(true, true), (false, true), (false, true)]);
+        assert!(a.continues);
+        assert_eq!(of(&b, 0..2), vec![(false, false), (true, false)]);
+        // まとまりの外は変えない
+        assert_eq!((a.lines[3].indent, a.lines[3].text.chars().count()), (true, 39));
+        assert!(find().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 本の写しで、字下げのまとまりを出し、いちばん上の候補で全部直す：
+    /// TB_BOOK=<本のフォルダの写し> cargo test e2e_indents -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn e2e_indents() {
+        let dir = std::path::PathBuf::from(std::env::var("TB_BOOK").unwrap());
+        let v: Vec<Issue> = check(&dir, &Options::default()).unwrap().into_iter().filter(|i| i.kind == "indent").collect();
+        for i in &v {
+            let offs: Vec<f32> = i.rows.iter().filter_map(|r| r.off).collect();
+            println!("{}\t{}\t{}\t{}\t{:?}\t{}", i.id, i.line, i.fixes[0], i.rows.len(), &offs[..offs.len().min(8)], i.after);
+        }
+        if std::env::var("TB_APPLY").is_err() {
+            return;
+        }
+        let fixes = v
+            .iter()
+            .map(|i| Fix { id: i.id.clone(), line: i.line, start: 0, end: 0, text: i.text.clone(), to: i.fixes[0].clone(), join: false, split: false, rows: i.rows.clone() })
+            .collect();
+        let out = apply(&dir, fixes, "Mac").unwrap();
+        println!("直した {} 変わっていた {:?}", out.fixed, out.stale);
     }
 }

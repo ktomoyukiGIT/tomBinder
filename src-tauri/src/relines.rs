@@ -298,6 +298,50 @@ pub fn read_for_proof(app: &AppHandle, settings: &Settings, dir: &Path, items: &
     Ok(res)
 }
 
+/// 校正の「括弧の対」の読み直し：相手のない括弧の行と、その先（前）の行を読み、抜けた括弧を image_check.json に書く
+/// （tombinder_core::missing・imgcheck::store_brackets。校正の一覧が候補に出す）。ページのファイルは変えない。
+/// 読むのは「広めに切り抜き」の1通りだけ（ほかを足しても、見つかる数はほとんど変わらない）。見つけた数を返す。
+/// 1ページ読むごとに progress(done, total)
+pub fn read_brackets(settings: &Settings, dir: &Path, items: &[(String, usize)], progress: impl Fn(usize, usize)) -> Result<usize, String> {
+    use tombinder_core::missing;
+    let book = Book::open(dir)?;
+    let mut todo: std::collections::BTreeMap<&str, std::collections::BTreeSet<usize>> = Default::default();
+    for (id, line) in items {
+        todo.entry(id).or_default().insert(*line);
+    }
+    if todo.is_empty() {
+        return Ok(0);
+    }
+    let mut jobs = Vec::new();
+    for (id, lines) in &todo {
+        let mut j = request(&book, id, &lines.iter().copied().collect::<Vec<_>>())?;
+        j["id"] = serde_json::json!(id);
+        j["only"] = serde_json::json!("広めに切り抜き");
+        jobs.push(j);
+    }
+    let out = run_jobs(settings, jobs, progress)?;
+    let (mut res, mut n) = (Vec::new(), 0);
+    for j in out.jobs {
+        if j.error.is_some() {
+            continue;
+        }
+        let page = crate::library::read_page_full(&book, &j.id)?;
+        let (mut boxes, mut found) = (Vec::new(), Vec::new());
+        for r in j.results {
+            let Some(l) = page.lines.get(r.key) else { continue };
+            boxes.push(l.bbox);
+            let cs = r.candidates.into_iter().map(|c| tombinder_core::convert::Cand { text: c.text, how: c.how }).collect();
+            for c in tombinder_core::library::clean_cands(&page, r.key, cs, &book.project.rules) {
+                found.extend(missing::find(l.bbox, &l.text, &c.text, missing::BRACKETS));
+            }
+        }
+        n += found.len();
+        res.push((j.id, boxes, found));
+    }
+    tombinder_core::imgcheck::store_brackets(&book, res)?;
+    Ok(n)
+}
+
 // ───────── OCR のあとに、字が少ない行を自動で読み直す ─────────
 
 /// ids のページ（OCR したばかりのページ）の字が少ない行（tombinder_core::proof::short_lines）を読み直し、
@@ -349,4 +393,28 @@ pub fn reread_short(settings: &Settings, dir: &Path, ids: &[String], progress: i
         }
     }
     Ok((n, fixed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 実際に read_lines.py を動かし、相手のない括弧の行を読み直す（TB_PY・TB_SRC・TB_BOOK を指定したときだけ。
+    /// TB_BOOK は本の写しにする。TB_MAX は読み直す箇所の数）。cargo test e2e_brackets -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn e2e_brackets() {
+        let env = |k: &str| std::env::var(k).unwrap();
+        let settings = Settings { python: env("TB_PY"), ndlocr_src: env("TB_SRC"), ..Default::default() };
+        let dir = PathBuf::from(env("TB_BOOK"));
+        let list = || tombinder_core::proof::check(&dir, &Default::default()).unwrap().into_iter().filter(|i| !i.reads.is_empty());
+        let max = std::env::var("TB_MAX").ok().and_then(|n| n.parse().ok()).unwrap_or(usize::MAX);
+        let items: Vec<(String, usize)> = list().take(max).flat_map(|i| i.reads).collect();
+        let t = std::time::Instant::now();
+        let n = read_brackets(&settings, &dir, &items, |_, _| {}).unwrap();
+        println!("{}行を読み、{n}個 {:.0}秒", items.len(), t.elapsed().as_secs_f64());
+        for i in list().take(max) {
+            println!("{}", serde_json::to_string(&i).unwrap());
+        }
+    }
 }

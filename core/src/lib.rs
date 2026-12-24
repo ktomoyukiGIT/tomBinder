@@ -21,6 +21,8 @@ pub mod images;
 pub mod imgcheck;
 pub mod convert;
 pub mod library;
+pub mod indents;
+pub mod missing;
 pub mod project;
 pub mod proof;
 pub mod ruby;

@@ -1,6 +1,6 @@
 // 校正の一覧（仕様書15章）。判定は core の proof.rs で、Mac と同じ。
 // 画像の切り抜きと見比べて、候補で直す・つなぐ・「正しい」（Mac と同じ。字が少ない行の読み直しと、
-// 画像で調べる（ページの順・パ行とバ行）、
+// 画像で調べる（ページの順・パ行とバ行・「・」の抜け）、
 // 全角半角の「この本ではどちらでもよい」は Mac で。字が少ない行には「読み直す」の印を付けておける）。行を押すとそのページのエディタのタブでその行を選ぶ
 
 const PF = { issues: [], busy: false, choice: new Map(), obs: null, rows: new Map(), queue: Promise.resolve(), run: null };
@@ -13,6 +13,7 @@ const PF_KINDS = [
   ["space", "空白"],
   ["bar", "｜とルビ"],
   ["range", "範囲の注記"],
+  ["indent", "字下げ"],
   ["broken", "崩れたページ"],
   ["bracket", "括弧の対"],
   ["width", "全角半角"],
@@ -20,6 +21,7 @@ const PF_KINDS = [
   ["ruby", "ルビの小さいかな"],
   ["number", "章番号の並び"],
   ["short", "字が少ない"],
+  ["dot", "・の抜け"],
   ["pb", "パ行・バ行"],
   ["order", "ページの順"],
 ];
@@ -121,18 +123,27 @@ function pfRow(h) {
   info.innerHTML =
     `<div class="sr-where">${where}${h.status === "確認済み" ? ' <span class="sr-done">✓ 確認済み</span>' : ""}${h.group_ok ? " ・この本ではどちらでもよい語" : h.ok ? " ・「正しい」にした所" : ""}</div>` +
     `<div class="pf-reason">${srEsc(h.reason)}</div>` +
-    `<div class="sr-ctx">${srEsc(h.before)}<mark>${h.join ? "⏎" : srEsc(h.matched)}</mark>${srEsc(h.after)}</div>`;
-  // パ行・バ行は、字を大きく並べて見せる（幅がいるので、文の下に）
-  if (h.kind === "pb") head.append(info);
-  else head.append(pfCrop(h), info);
+    `<div class="sr-ctx">${srEsc(h.before)}<mark>${h.join ? "⏎" : h.kind === "dot" ? "・" : srEsc(h.matched)}</mark>${srEsc(h.after)}</div>`;
+  // パ行・バ行は字を大きく並べて、字下げは行の頭のまわりをまとめて見せる（幅がいるので、文の下に）
+  const cur = pfTarget(h, PF.choice.get(h));
+  if (cur.place) info.append(pfPlaceText(cur));
+  if (h.kind === "pb" || h.area) head.append(info);
+  else head.append(pfCrop(cur.place ? cur : h), info);
   row.append(head);
   if (h.kind === "pb") row.append(pbCompare(h, PF.obs));
+  if (h.area) row.append(pfArea(h, PF.obs, 300));
   if (h.kind === "short" && !h.fixes.length) {
     const n = document.createElement("div");
     n.className = "pf-fix";
     n.textContent = h.flag
       ? "「読み直す」の印が付いています。Mac のページ一覧の「印の行を読み直す」で読むと、ここに候補が出ます"
       : "読み直しは Mac で。「読み直す」の印を付けておくと、Mac の「印の行を読み直す」でまとめて読めます";
+    row.append(n);
+  }
+  if (h.reads.length && !h.places.length) {
+    const n = document.createElement("div");
+    n.className = "pf-fix";
+    n.textContent = "抜けた括弧の候補は、Mac の校正で「読み直す」と、ここにも出ます";
     row.append(n);
   }
   const acts = document.createElement("div");
@@ -151,11 +162,23 @@ function pfRow(h) {
   };
   if (h.join) {
     btn("つなぐ", "primary", (b) => pfFix(h, b));
+  } else if (h.places.length) {
+    // 抜けた括弧を足す所が2つ以上なら、押して選ぶ（切り抜きと文も、その所に変わる）
+    if (h.places.length > 1) {
+      h.places.forEach((p, c) => {
+        const b = btn(`${p.before.slice(-4)}${p.fixes[0]}${p.after.slice(0, 4)}`, "pf-cand", () => {
+          PF.choice.set(h, c);
+          pfRedraw(h);
+        });
+        b.classList.toggle("on", (PF.choice.get(h) || 0) === c);
+      });
+    }
+    btn(`足す → ${cur.to}`, "primary", (b) => pfFix(h, b));
   } else if (h.fixes.length) {
     // 候補が2つ以上なら、押して選んでから「直す」
     if (h.fixes.length > 1) {
       h.fixes.forEach((f, c) => {
-        const b = btn(f === "" ? "（消す）" : f, "pf-cand", () => {
+        const b = btn(pfLabel(h, f), "pf-cand", () => {
           PF.choice.set(h, c);
           for (const x of acts.querySelectorAll(".pf-cand")) x.classList.toggle("on", x === b);
         });
@@ -163,7 +186,7 @@ function pfRow(h) {
       });
     }
     const to = h.fixes[0];
-    btn(h.fixes.length > 1 ? "直す" : `直す → ${to === "" ? "（消す）" : to}`, "primary", (b) => pfFix(h, b));
+    btn(h.fixes.length > 1 ? "直す" : `直す → ${pfLabel(h, to)}`, "primary", (b) => pfFix(h, b));
   }
   if (h.kind === "short" && !h.fixes.length) {
     btn(h.flag ? "印を外す" : "読み直すの印", h.flag ? "" : "primary", (b) => pfFlag(h, !h.flag, b));
@@ -254,8 +277,9 @@ function pfRedraw(h) {
 /** 候補で直す・つなぐ（調べたあとで変わったページは直さずに知らせる） */
 function pfFix(h, b) {
   pfDo(h, b, "直しています…", async () => {
-    const fix = { id: h.id, line: h.line, start: h.start, end: h.end, text: h.text, split: h.split };
-    const to = h.join ? "" : h.fixes[PF.choice.get(h) || 0];
+    const t = pfTarget(h, PF.choice.get(h));
+    const fix = { id: t.id, line: t.line, start: t.start, end: t.end, text: t.text, split: t.split, rows: h.rows };
+    const to = h.join ? "" : t.to;
     const r = await invoke("proof_apply", { dir: BOOK.dir, fixes: [{ ...fix, to, join: h.join }] });
     if (r.stale.length) {
       SR.last = h;
@@ -263,8 +287,8 @@ function pfFix(h, b) {
       $("pf-msg").textContent = "調べたあとでこのページが変わっていたので、直していません。調べ直しました";
       return;
     }
-    // 次の行の頭も一緒に直したので、次の行の箇所の位置も変わる。調べ直す
-    if (h.split) {
+    // 次の行の頭も一緒に直した・別の行に括弧を足した・字下げのまとまりを直したので、ほかの行の箇所も変わる。調べ直す
+    if (h.split || t.place || h.rows.length) {
       SR.last = h;
       await pfRunNow();
       return;

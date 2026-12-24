@@ -13,32 +13,16 @@ ocr.py と同じ切り抜き方では同じ結果になるので、切り抜き�
   入力  {"jobs": [{"id": "0001", "image": "…", "lines": [{"key": 3, "box": […]}]}]}
   出力  1ページ読むごとに {"done": 1, "total": 5} の行、最後に {"jobs": [{"id": "0001", "results": […]}]}
         読めない画像のページは {"id": "0001", "error": "…"}
+  "only": "広めに切り抜き" を付けると、その切り抜き方の1通りだけで読む（校正の「括弧の対」。速い）
 """
 import argparse
 import json
-import re
 import sys
 
 import cv2
 import numpy as np
 
-from ndl_models import load_models
-
-
-def crop(img, x, y, w, h, along=0.0, across=0.0):
-    """枠を切り抜く。along：行の方向に字の幅の何倍広げるか、across：行と直角の方向に行幅の何倍広げるか"""
-    H, W = img.shape[:2]
-    vertical = h >= w
-    size = w if vertical else h  # 字の大きさの目安＝行の幅
-    if vertical:
-        dx, dy = int(round(w * across)), int(round(size * along))
-    else:
-        dx, dy = int(round(size * along)), int(round(h * across))
-    x0, y0 = max(0, x - dx), max(0, y - dy)
-    x1, y1 = min(W, x + w + dx), min(H, y + h + dy)
-    if x1 <= x0 or y1 <= y0:
-        return None
-    return img[y0:y1, x0:x1]
+from ndl_models import cascade, clean, crop, guess_chars, load_models
 
 
 def enhance(c):
@@ -47,27 +31,6 @@ def enhance(c):
     g = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(4, 4)).apply(g)
     _, bw = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     return cv2.cvtColor(bw, cv2.COLOR_GRAY2BGR)
-
-
-def clean(s):
-    return re.sub(r"\s+", "", s or "")
-
-
-def guess_chars(w, h):
-    """枠の形から字数を見積もる（縦書きは高さ÷幅）"""
-    return max(h, w) / max(1, min(h, w))
-
-
-def cascade(recs, c, chars):
-    """見積もった字数に合うモデルから読み、ocr.py と同じく字数が多ければ大きいモデルに回す。
-    （30字用のモデルに長い行を読ませると、字を落として短く返すことがある）"""
-    n = 30 if chars <= 22 else 50 if chars <= 40 else 100
-    t = clean(recs[n].read(c))
-    if n == 30 and len(t) >= 25:
-        n, t = 50, clean(recs[50].read(c))
-    if n == 50 and len(t) >= 45:
-        t = clean(recs[100].read(c))
-    return t
 
 
 def main():
@@ -87,7 +50,7 @@ def main():
             if img is None:
                 res.append({"id": job.get("id"), "error": "画像を読めません：" + job["image"]})
             else:
-                res.append({"id": job.get("id"), "results": read_lines(recs, img, job["lines"])})
+                res.append({"id": job.get("id"), "results": read_lines(recs, img, job["lines"], job.get("only"))})
             print(json.dumps({"done": k + 1, "total": len(jobs)}), flush=True)
         print(json.dumps({"jobs": res}, ensure_ascii=False), flush=True)
         return
@@ -106,7 +69,7 @@ def load(path):
         return None
 
 
-def read_lines(recs, img, lines):
+def read_lines(recs, img, lines, only=None):
     out = []
     for ln in lines:
         x, y, w, h = (int(v) for v in ln["box"])
@@ -115,13 +78,13 @@ def read_lines(recs, img, lines):
         plain = crop(img, x, y, w, h)
         tries = [
             ("そのまま", plain, False),
-            ("広めに切り抜き", wide, False),
+            ("広めに切り抜き", wide, False),  # ndl_models.read_wide と同じ読み
             ("白黒にして", plain, True),
             ("広めに切り抜き・白黒", wide, True),
         ]
         cands, seen = [], set()
         for how, c, bw in tries:
-            if c is None or c.size == 0:
+            if c is None or c.size == 0 or (only and how != only):
                 continue
             if bw:
                 c = enhance(c)
@@ -130,7 +93,7 @@ def read_lines(recs, img, lines):
                 seen.add(t)
                 cands.append({"text": t, "how": how})
         # 100字用のモデルにも聞く（短い行を長い行のモデルで読むと直ることがある）
-        if plain is not None and plain.size:
+        if plain is not None and plain.size and not only:
             t = clean(recs[100].read(plain))
             if t and t not in seen:
                 cands.append({"text": t, "how": "100字用モデル"})

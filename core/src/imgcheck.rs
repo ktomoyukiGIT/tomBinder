@@ -1,14 +1,16 @@
-//! 画像で調べた結果（校正の「ページの順」「パ行・バ行」。仕様書15章）。
+//! 画像で調べた結果（校正の「ページの順」「パ行・バ行」「・の抜け」。仕様書15章）。
 //!
 //! 読むのは Mac 版（scripts/check_image.py を NDLOCR-Lite の Python で動かす）。結果は本のフォルダの
 //! image_check.json に残し、Mac と Android の校正（proof.rs）が一覧に出す。ページのファイルは変えない
 //! （確認済みのページに触らず、Android で直している途中のページとも食い違わないように）。
 //!
 //! - ページの順：ノンブル（ページ番号）を読んだ数字と、ページの並びを比べる（order_jumps）
+//! - 「・」の抜け：カタカナの続く語（人名など）のある行を読み直し、読み直しにだけある「・」（missing.rs）
 //! - パ行・バ行：行の中のパ行・バ行の字を前後2字ずつの短い切り抜きで読み直し、反対の字が正しそうな所
 //!   （行をまるごと読むと、字が縮んで濁点と半濁点が見分けられないことがある）
 
 use crate::convert::{is_skipped_role, Page};
+use crate::missing::Miss;
 use crate::project::Book;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -16,7 +18,7 @@ use std::sync::Mutex;
 
 pub const FILE: &str = "image_check.json";
 
-/// 1ページの結果。この項目があるページは調べ終わっている
+/// 1ページの結果
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PageCheck {
     /// ノンブルの位置と、読めた数字（数字がなければ省く）
@@ -25,6 +27,15 @@ pub struct PageCheck {
     /// パ行・バ行の、反対の字が正しそうな所
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pb: Vec<PbHit>,
+    /// 校正の「括弧の対」の読み直しで見つけた、抜けた括弧（missing.rs）
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub brackets: Vec<Miss>,
+    /// カタカナの続く行を読み直して見つけた、抜けた「・」（まだ調べていないときは None）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dots: Option<Vec<Miss>>,
+    /// ノンブルとパ行・バ行をまだ調べていない（括弧の読み直しの結果だけがある）
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pb_todo: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -67,9 +78,27 @@ fn update(book: &Book, f: impl FnOnce(&mut Checks) -> bool) -> Result<(), String
     crate::library::write_atomic(&book.dir.join(FILE), json).map_err(|e| format!("{FILE} を保存できません：{e}"))
 }
 
-/// 1ページの結果を書く
-pub fn store(book: &Book, id: &str, check: PageCheck) -> Result<(), String> {
-    update(book, |c| c.insert(id.to_string(), check.clone()) != Some(check))
+/// 1ページの結果を書く（括弧の読み直しの結果は、前のものを残す）
+pub fn store(book: &Book, id: &str, mut check: PageCheck) -> Result<(), String> {
+    update(book, |c| {
+        check.brackets = c.get(id).map(|o| o.brackets.clone()).unwrap_or_default();
+        c.insert(id.to_string(), check.clone()) != Some(check)
+    })
+}
+
+/// 括弧の読み直しの結果を書く：(ページの id, 読み直した行の枠, 見つけたもの)。同じ行の前の結果は置き換える
+pub fn store_brackets(book: &Book, results: Vec<(String, Vec<[i32; 4]>, Vec<Miss>)>) -> Result<(), String> {
+    update(book, |c| {
+        for (id, boxes, found) in results {
+            if found.is_empty() && !c.contains_key(&id) {
+                continue;
+            }
+            let p = c.entry(id).or_insert_with(|| PageCheck { pb_todo: true, ..Default::default() });
+            p.brackets.retain(|m| !boxes.contains(&m.bbox));
+            p.brackets.extend(found);
+        }
+        true
+    })
 }
 
 /// ページの結果を消す（OCR し直すとき。次の「画像で調べる」で調べ直す）
@@ -77,15 +106,69 @@ pub fn forget(book: &Book, id: &str) -> Result<(), String> {
     update(book, |c| c.remove(id).is_some())
 }
 
-/// まだ調べていないページ（OCR の済んだものだけ）
+/// 抜けた「・」の結果だけを書く（ノンブルとパ行・バ行は、前に調べた結果を残す）
+pub fn store_dots(book: &Book, id: &str, dots: Vec<Miss>) -> Result<(), String> {
+    update(book, |c| {
+        c.entry(id.to_string()).or_insert_with(|| PageCheck { pb_todo: true, ..Default::default() }).dots = Some(dots);
+        true
+    })
+}
+
+/// まだ調べていないページ（OCR の済んだものだけ）。「・」だけがまだのページも入る
 pub fn todo(book: &Book) -> Vec<String> {
     let done = load(book);
     book.project
         .pages
         .iter()
-        .filter(|p| !done.contains_key(&p.id) && book.pages_dir().join(format!("{}.json", p.id)).is_file())
+        .filter(|p| done.get(&p.id).map_or(true, |c| c.pb_todo || c.dots.is_none()) && book.pages_dir().join(format!("{}.json", p.id)).is_file())
         .map(|p| p.id.clone())
         .collect()
+}
+
+// ───────── 「・」の抜け ─────────
+
+/// 読み直す行のめやす：カタカナが続く字数と、その語が本の中に出る回数（何度も出る語は、ふつうの語・もう合っている名前とみる）
+const KATAKANA: usize = 4;
+const RARE: usize = 3;
+
+fn is_katakana(c: char) -> bool {
+    matches!(c, 'ァ'..='ヴ' | 'ー')
+}
+
+/// 行の中の、カタカナが KATAKANA 字以上続く語
+fn katakana_words(text: &str) -> Vec<String> {
+    let cs: Vec<char> = text.chars().collect();
+    let t: Vec<char> = plain_at(&cs).into_iter().map(|i| cs[i]).collect();
+    t.split(|&c| !is_katakana(c)).filter(|w| w.len() >= KATAKANA).map(|w| w.iter().collect()).collect()
+}
+
+/// 本全体で、カタカナの続く語が何回出るか
+pub fn katakana_counts<'a>(pages: impl Iterator<Item = &'a Page>) -> BTreeMap<String, usize> {
+    let mut n = BTreeMap::new();
+    for l in pages.flat_map(|p| &p.lines).filter(|l| l.role == "本文") {
+        for w in katakana_words(&l.text) {
+            *n.entry(w).or_insert(0) += 1;
+        }
+    }
+    n
+}
+
+/// 「・」が抜けていないか読み直す行（枠と今の本文）
+pub fn dot_asks(page: &Page, counts: &BTreeMap<String, usize>) -> Vec<([i32; 4], String)> {
+    page.lines
+        .iter()
+        .filter(|l| l.role == "本文" && katakana_words(&l.text).iter().any(|w| counts.get(w).map_or(true, |&n| n <= RARE)))
+        .map(|l| (l.bbox, l.text.clone()))
+        .collect()
+}
+
+/// 読み直した行 read から、抜けた「・」を探す。カタカナの隣に1字だけ足すもの
+pub fn dot_hits(bbox: [i32; 4], text: &str, read: &str) -> Vec<Miss> {
+    let near = |m: &Miss| {
+        let cs: Vec<char> = m.near.chars().collect();
+        m.pos > 0 && m.pos < cs.len() && (is_katakana(cs[m.pos - 1]) || is_katakana(cs[m.pos]))
+    };
+    crate::missing::find(bbox, text, read, "・").into_iter().filter(|m| m.to == "・" && near(m)).collect()
 }
 
 // ───────── パ行・バ行 ─────────
@@ -100,7 +183,7 @@ pub fn swap_pb(c: char) -> Option<char> {
 }
 
 /// 行の文字のうち、画像にある字（注記・ルビ・｜・空白を除く）の、行の中の位置
-fn plain_at(cs: &[char]) -> Vec<usize> {
+pub(crate) fn plain_at(cs: &[char]) -> Vec<usize> {
     let mk = crate::proof::masked(cs);
     (0..cs.len()).filter(|&i| !mk[i] && cs[i] != '｜' && !cs[i].is_whitespace()).collect()
 }

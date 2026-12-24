@@ -9,6 +9,7 @@ onnxruntime は、モデルを読むたびに中身を速い形へ組み替え�
 import hashlib
 import os
 import platform
+import re
 
 MODELS = {30: "parseq-ndl-24x256-30", 50: "parseq-ndl-24x384-50", 100: "parseq-ndl-24x768-100"}
 
@@ -95,3 +96,47 @@ def load_models(src, sizes=(30, 50, 100)):
     with open(os.path.join(src, "config", "NDLmoji.yaml"), encoding="utf-8") as f:
         charlist = list(safe_load(f)["model"]["charset_train"])
     return {n: open_model(PARSEQ, ort, find_model(src, MODELS[n]), charlist, n) for n in sizes}, charlist
+
+
+def crop(img, x, y, w, h, along=0.0, across=0.0):
+    """枠を切り抜く。along：行の方向に字の幅の何倍広げるか、across：行と直角の方向に行幅の何倍広げるか"""
+    H, W = img.shape[:2]
+    vertical = h >= w
+    size = w if vertical else h  # 字の大きさの目安＝行の幅
+    if vertical:
+        dx, dy = int(round(w * across)), int(round(size * along))
+    else:
+        dx, dy = int(round(size * along)), int(round(h * across))
+    x0, y0 = max(0, x - dx), max(0, y - dy)
+    x1, y1 = min(W, x + w + dx), min(H, y + h + dy)
+    if x1 <= x0 or y1 <= y0:
+        return None
+    return img[y0:y1, x0:x1]
+
+
+def clean(s):
+    return re.sub(r"\s+", "", s or "")
+
+
+def guess_chars(w, h):
+    """枠の形から字数を見積もる（縦書きは高さ÷幅）"""
+    return max(h, w) / max(1, min(h, w))
+
+
+def cascade(recs, c, chars):
+    """見積もった字数に合うモデルから読み、ocr.py と同じく字数が多ければ大きいモデルに回す。
+    （30字用のモデルに長い行を読ませると、字を落として短く返すことがある）"""
+    n = 30 if chars <= 22 else 50 if chars <= 40 else 100
+    t = clean(recs[n].read(c))
+    if n == 30 and len(t) >= 25:
+        n, t = 50, clean(recs[50].read(c))
+    if n == 50 and len(t) >= 45:
+        t = clean(recs[100].read(c))
+    return t
+
+
+def read_wide(recs, img, box):
+    """行を広めに切り抜いて1通りだけ読む（抜けた括弧・「・」を探すのは、これだけで足りる）"""
+    x, y, w, h = (int(v) for v in box)
+    c = crop(img, x, y, w, h, along=0.6, across=0.12)
+    return "" if c is None or c.size == 0 else cascade(recs, c, guess_chars(w, h))

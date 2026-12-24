@@ -144,7 +144,7 @@ pub fn is_para_head_note(body: &str) -> bool {
 }
 
 /// テキストが段落の注記で始まるか
-fn starts_with_para_head(text: &str) -> bool {
+pub(crate) fn starts_with_para_head(text: &str) -> bool {
     head_note(text).map_or(false, is_para_head_note)
 }
 

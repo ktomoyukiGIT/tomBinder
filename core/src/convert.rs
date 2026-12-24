@@ -583,8 +583,8 @@ pub fn clean_text(s: &str) -> String {
     fix_marks(&fix_alpha(out.trim()))
 }
 
-const OPEN_BRACKETS: &str = "「『（【〔〈《［｛“‘";
-const CLOSERS: &str = "。」』）】〕〉》］｝！？”’";
+pub(crate) const OPEN_BRACKETS: &str = "「『（【〔〈《［｛“‘";
+pub(crate) const CLOSERS: &str = "。」』）】〕〉》］｝！？”’";
 
 fn is_vertical(b: &[i32; 4]) -> bool {
     b[3] >= b[2]

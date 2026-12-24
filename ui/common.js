@@ -43,6 +43,38 @@ function pbPlace(h) {
   return vertical ? { box: [x + w / 2 - em * 0.7, y + mid - em, em * 1.4, em * 2], em } : { box: [x + mid - em, y + ht / 2 - em * 0.7, em * 2, em * 1.4], em };
 }
 
+/** 校正の箇所を、選んだ候補で直す所：抜けた括弧は、読み直して見つけた所（別の行のこともある）。ほかはその箇所 */
+function pfTarget(h, choice) {
+  const p = (h.places || [])[choice || 0];
+  return p ? { ...p, to: p.fixes[0], place: true } : { ...h, to: h.fixes[choice || 0] };
+}
+
+/** 候補のボタンに出す文字。字下げの注記は、字数だけを短く（［＃ここから２字下げ］ → ２字下げ） */
+function pfLabel(h, f) {
+  return h.kind === "indent" ? f.replace(/^［＃(?:ここから)?|］$/g, "") : f === "" ? "（消す）" : f;
+}
+
+/** 字下げのまとまりの切り抜き：隣の行と見比べられるように、h.area（行の頭のまわり）を1枚で出す。max：長い辺（px） */
+function pfArea(h, obs, max) {
+  const [x, y, w, ht] = h.area;
+  const sc = Math.min(max / Math.max(w, ht), 2);
+  const d = el("div", "sr-crop");
+  d.style.width = `${Math.round(w * sc)}px`;
+  d.style.height = `${Math.round(ht * sc)}px`;
+  d.style.backgroundSize = `${h.size[0] * sc}px ${h.size[1] * sc}px`;
+  d.style.backgroundPosition = `${-x * sc}px ${-y * sc}px`;
+  d.dataset.src = imageUrl(h.image, "full");
+  obs.observe(d);
+  return d;
+}
+
+/** 抜けた記号を足す所の、前後の文（足す記号に色を付ける） */
+function pfPlaceText(p) {
+  const d = el("div", "sr-ctx");
+  d.append(`${p.line + 1}行目：${p.before}`, el("mark", "", p.fixes[0]), p.after);
+  return d;
+}
+
 /** 濁点と半濁点を見分けられるように、画像の字・今の字・候補の字を大きく並べる（obs：見えてから画像を読み込む） */
 function pbCompare(h, obs) {
   const EM = 80; // 1字の大きさ（px）

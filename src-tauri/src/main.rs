@@ -258,6 +258,23 @@ async fn proof_reread(app: AppHandle, dir: String, items: Vec<(String, usize)>) 
         .map_err(|e| e.to_string())?
 }
 
+/// 校正の「括弧の対」の行を読み直し、抜けた括弧の候補を image_check.json に書く（ページのファイルは変えない）
+#[tauri::command]
+async fn proof_reread_brackets(app: AppHandle, dir: String, items: Vec<(String, usize)>) -> Result<usize, String> {
+    let s = settings::load(&app);
+    let engine = settings::check_engine(&s);
+    if !engine.ok {
+        return Err(engine.message);
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        relines::read_brackets(&s, &PathBuf::from(dir), &items, |done, total| {
+            let _ = app.emit("proof-reread-progress", serde_json::json!({ "done": done, "total": total }));
+        })
+    })
+    .await
+        .map_err(|e| e.to_string())?
+}
+
 /// 「読み直す」の印の行をまとめて読み直し、候補をページのファイルに書く（2026-11-14）
 #[tauri::command]
 async fn reread_flagged(app: AppHandle, dir: String) -> Result<relines::FlagReport, String> {
@@ -721,6 +738,7 @@ fn main() {
             proof_accept,
             proof_accept_group,
             proof_reread,
+            proof_reread_brackets,
             proof_image_todo,
             proof_image_check,
             proof_image_stop
