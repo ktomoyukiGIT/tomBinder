@@ -3639,7 +3639,7 @@ dependencies = [
 
 [[package]]
 name = "tombinder-core"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "image",
  "jpeg-decoder",
@@ -3650,7 +3650,7 @@ dependencies = [
 
 [[package]]
 name = "tombinder-mobile"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "image",
  "serde",

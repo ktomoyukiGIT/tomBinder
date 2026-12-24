@@ -1,6 +1,6 @@
 [package]
 name = "tombinder-core"
-version = "0.12.0"
+version = "0.12.1"
 description = "tomBinder の中心部（ページの形・変換・保存・結合）。Mac 版と Android 版で共有する"
 edition = "2021"
 license = "MIT"

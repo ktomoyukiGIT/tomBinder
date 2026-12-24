@@ -3777,7 +3777,7 @@ dependencies = [
 
 [[package]]
 name = "tombinder"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "dirs 6.0.0",
  "image",
@@ -3794,7 +3794,7 @@ dependencies = [
 
 [[package]]
 name = "tombinder-core"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "image",
  "jpeg-decoder",
