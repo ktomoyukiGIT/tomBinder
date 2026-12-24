@@ -136,7 +136,7 @@ def cascade(recs, c, chars):
 
 
 def read_wide(recs, img, box):
-    """行を広めに切り抜いて1通りだけ読む（抜けた括弧・「・」を探すのは、これだけで足りる）"""
+    """行を広めに切り抜いて1通りだけ読む（今の行との違い・抜けた括弧を探すのは、これだけで足りる）"""
     x, y, w, h = (int(v) for v in box)
     c = crop(img, x, y, w, h, along=0.6, across=0.12)
     return "" if c is None or c.size == 0 else cascade(recs, c, guess_chars(w, h))

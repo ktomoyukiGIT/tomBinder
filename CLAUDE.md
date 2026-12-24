@@ -24,7 +24,7 @@
 - 文書は長いので、必要な章だけを読む（`grep -n '^## '` で章を探す）
 
 ## 構成
-- `core/`（tombinder-core）：中心部。Mac 版と Android 版で共有（変換・結合と書き出し・保存・枠・検索と規則・校正・画像で調べた結果・ルビ・食い違い・抜けた記号・字下げのまとまり）
+- `core/`（tombinder-core）：中心部。Mac 版と Android 版で共有（変換・結合と書き出し・保存・枠・検索と規則・校正・画像で調べた結果・ルビ・食い違い・抜けた記号・読み直しの違い・字下げのまとまり）
 - `src-tauri/`：Mac 版（OCR・行の読み直し・ルビの読み取り・校正の「画像で調べる」は Python の NDLOCR-Lite を呼ぶ）
 - `ui/`：Mac 版の画面（素の JavaScript）。対照編集は `editor.js` と `ed_*.js`（役割ごと。並びは editor.js の先頭に）。`aozora.js` は青空文庫形式の注記の描画（プレビュー・通し読み）、`annot_core.js` は注記の入れ方、`lines.js` は行のつながり・ルビ・数行の選択の決まり、`common.js` はページの保存と小さな道具、`frames_core.js` は枠の操作、`aozora.css` は注記の見た目（どれも Android 版と共有）。`trail.js` は校正・検索の一覧から行った先の帯
 - `mobile/`：Android 版。`mobile/src-tauri`（Rust）と `mobile/ui`（画面）
@@ -33,11 +33,11 @@
 
 ## 確かめ方
 ```
-cd core && cargo test              # 77件＋受け渡しの見本2件（core/tests/handoff）
+cd core && cargo test              # 85件＋受け渡しの見本2件（core/tests/handoff）
 cd src-tauri && cargo test         # 8件
 cd mobile/src-tauri && cargo test  # 2件
 node scripts/check_ui.mjs          # 画面の JS・CSS：文法・読み込み・名前の重なり・写し
-node scripts/test_ui.mjs           # 共有の JS の動き：注記の位置、プレビューで本文・読みが残るか、保存と枠の操作、校正の字の拡大（21件）
+node scripts/test_ui.mjs           # 共有の JS の動き：注記の位置、プレビューで本文・読みが残るか、保存と枠の操作、校正の字の拡大と印（22件）
 cd src-tauri && cargo tauri dev    # Mac 版を動かす
 ```
 - GitHub Actions（.github/workflows）：test は push のたびに Linux・Windows で上の3か所のテストと check_ui.mjs・test_ui.mjs（手で動かすと macOS も）。engine（手動）は Windows・Linux 用のエンジンパックを作って、それぞれの OS で入れて動かす。build（手動・v のタグ）は Windows・Linux のアプリを作って成果物に残す。利用者の手元は Intel Mac と Android だけなので、Windows・Linux はここで確かめる。OS で分ける所は cfg で分け、Mac の動きは変えない

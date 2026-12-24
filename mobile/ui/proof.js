@@ -1,6 +1,6 @@
 // 校正の一覧（仕様書15章）。判定は core の proof.rs で、Mac と同じ。
 // 画像の切り抜きと見比べて、候補で直す・つなぐ・「正しい」（Mac と同じ。字が少ない行の読み直しと、
-// 画像で調べる（ページの順・パ行とバ行・「・」の抜け）、
+// 画像で調べる（読み直しの違い・「・」の抜け・パ行とバ行・ページの順）、
 // 全角半角の「この本ではどちらでもよい」は Mac で。字が少ない行には「読み直す」の印を付けておける）。行を押すとそのページのエディタのタブでその行を選ぶ
 
 const PF = { issues: [], busy: false, choice: new Map(), obs: null, rows: new Map(), queue: Promise.resolve(), run: null };
@@ -21,6 +21,7 @@ const PF_KINDS = [
   ["ruby", "ルビの小さいかな"],
   ["number", "章番号の並び"],
   ["short", "字が少ない"],
+  ["differ", "読み直しの違い"],
   ["dot", "・の抜け"],
   ["pb", "パ行・バ行"],
   ["order", "ページの順"],
@@ -123,15 +124,15 @@ function pfRow(h) {
   info.innerHTML =
     `<div class="sr-where">${where}${h.status === "確認済み" ? ' <span class="sr-done">✓ 確認済み</span>' : ""}${h.group_ok ? " ・この本ではどちらでもよい語" : h.ok ? " ・「正しい」にした所" : ""}</div>` +
     `<div class="pf-reason">${srEsc(h.reason)}</div>` +
-    `<div class="sr-ctx">${srEsc(h.before)}<mark>${h.join ? "⏎" : h.kind === "dot" ? "・" : srEsc(h.matched)}</mark>${srEsc(h.after)}</div>`;
-  // パ行・バ行は字を大きく並べて、字下げは行の頭のまわりをまとめて見せる（幅がいるので、文の下に）
+    `<div class="sr-ctx">${srEsc(h.before)}<mark>${srEsc(pfMark(h))}</mark>${srEsc(h.after)}</div>`;
+  // 1字どうしの違いは字を大きく並べて、字下げ・読み直しの違いはそのまわりをまとめて見せる（幅がいるので、文の下に）
   const cur = pfTarget(h, PF.choice.get(h));
   if (cur.place) info.append(pfPlaceText(cur));
-  if (h.kind === "pb" || h.area) head.append(info);
+  const wide = pfPicture(h, PF.obs, 300);
+  if (wide) head.append(info);
   else head.append(pfCrop(cur.place ? cur : h), info);
   row.append(head);
-  if (h.kind === "pb") row.append(pbCompare(h, PF.obs));
-  if (h.area) row.append(pfArea(h, PF.obs, 300));
+  if (wide) row.append(wide);
   if (h.kind === "short" && !h.fixes.length) {
     const n = document.createElement("div");
     n.className = "pf-fix";

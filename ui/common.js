@@ -30,9 +30,10 @@ function imageUrl(path, kind = "full") {
   return base + kind + "/" + encodeURIComponent(path);
 }
 
-/** 校正の「パ行・バ行」：画像の、その字のまわり（縦横とも字の1.4〜2倍）の枠 [x, y, 幅, 高さ] と、1字の大きさ。
+/** 校正で1字を大きく並べるとき：画像の、その字のまわり（縦横とも字の1.4〜2倍）の枠 [x, y, 幅, 高さ] と、1字の大きさ。
  *  位置は、行の枠を画像にある字（注記・ルビ・｜・空白を除く）の数で割った見当（scripts/check_image.py と同じ） */
 function pbPlace(h) {
+  if (h.area) return { box: h.area, em: Math.min(h.area[2], h.area[3]) / 1.4 }; // 位置を core で決めたもの（読み直しの違い）
   const count = (cs) => Array.from(cs.join("").replace(/［＃[^］]*］|《[^》]*》|[｜\s]/g, "")).length;
   const cs = Array.from(h.text);
   const [x, y, w, ht] = h.box;
@@ -49,12 +50,30 @@ function pfTarget(h, choice) {
   return p ? { ...p, to: p.fixes[0], place: true } : { ...h, to: h.fixes[choice || 0] };
 }
 
-/** 候補のボタンに出す文字。字下げの注記は、字数だけを短く（［＃ここから２字下げ］ → ２字下げ） */
+/** 候補のボタンに出す文字。字下げの注記は、字数だけを短く（［＃ここから２字下げ］ → ２字下げ）。長い文は頭だけ */
 function pfLabel(h, f) {
-  return h.kind === "indent" ? f.replace(/^［＃(?:ここから)?|］$/g, "") : f === "" ? "（消す）" : f;
+  if (h.kind === "indent") return f.replace(/^［＃(?:ここから)?|］$/g, "");
+  if (h.kind === "differ" && f.length > 10) return `「${f.slice(0, 8)}」から${f.length}字`;
+  return f === "" ? "（消す）" : f;
 }
 
-/** 字下げのまとまりの切り抜き：隣の行と見比べられるように、h.area（行の頭のまわり）を1枚で出す。max：長い辺（px） */
+/** 前後の文の、色を付ける所：つなぐ所は「⏎」、字を足すだけの所は足す字、ほかは今の字 */
+function pfMark(h) {
+  if (h.join) return "⏎";
+  if (!h.fixes.length) return h.matched;
+  return h.kind === "dot" || (h.kind === "differ" && !h.matched.trim()) ? h.fixes[0] : h.matched;
+}
+
+/** 幅がいる切り抜き（ないときは null）：1字どうしの違いは大きく並べ、字下げ・読み直しの違いは h.area を1枚で。max：字下げの長い辺（px） */
+function pfPicture(h, obs, max) {
+  if (h.kind === "pb" || (h.kind === "differ" && h.fixes.length && [...h.matched.trim()].length === 1 && [...h.fixes[0]].length === 1)) return pbCompare(h, obs);
+  if (!h.area) return null;
+  // 読み直しの違いは、字が読める大きさ（1字22pxほど）で。長い抜けは420pxまで
+  const [w, ht] = [h.area[2], h.area[3]];
+  return pfArea(h, obs, h.kind === "differ" ? Math.min((Math.max(w, ht) / Math.min(w, ht)) * 40, 420) : max);
+}
+
+/** h.area を1枚で出す（字下げのまとまりは、隣の行と見比べられるように、行の頭のまわり）。max：長い辺（px） */
 function pfArea(h, obs, max) {
   const [x, y, w, ht] = h.area;
   const sc = Math.min(max / Math.max(w, ht), 2);

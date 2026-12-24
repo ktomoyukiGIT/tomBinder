@@ -1,15 +1,17 @@
-//! 画像で調べた結果（校正の「ページの順」「パ行・バ行」「・の抜け」。仕様書15章）。
+//! 画像で調べた結果（校正の「読み直しの違い」「・の抜け」「パ行・バ行」「ページの順」。仕様書15章）。
 //!
 //! 読むのは Mac 版（scripts/check_image.py を NDLOCR-Lite の Python で動かす）。結果は本のフォルダの
 //! image_check.json に残し、Mac と Android の校正（proof.rs）が一覧に出す。ページのファイルは変えない
 //! （確認済みのページに触らず、Android で直している途中のページとも食い違わないように）。
 //!
 //! - ページの順：ノンブル（ページ番号）を読んだ数字と、ページの並びを比べる（order_jumps）
-//! - 「・」の抜け：カタカナの続く語（人名など）のある行を読み直し、読み直しにだけある「・」（missing.rs）
+//! - 読み直しの違い：行を切り抜き方を変えて読み直し、今の行と違う所（differ.rs）
+//! - 「・」の抜け：カタカナの続く語（人名など）のある行の、読み直しにだけある「・」（missing.rs）
 //! - パ行・バ行：行の中のパ行・バ行の字を前後2字ずつの短い切り抜きで読み直し、反対の字が正しそうな所
 //!   （行をまるごと読むと、字が縮んで濁点と半濁点が見分けられないことがある）
 
 use crate::convert::{is_skipped_role, Page};
+use crate::differ::Differ;
 use crate::missing::Miss;
 use crate::project::Book;
 use serde::{Deserialize, Serialize};
@@ -33,6 +35,9 @@ pub struct PageCheck {
     /// カタカナの続く行を読み直して見つけた、抜けた「・」（まだ調べていないときは None）
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub dots: Option<Vec<Miss>>,
+    /// 読み直した行のうち、今の行と違ったもの（まだ読み直していないときは None）
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub differs: Option<Vec<Differ>>,
     /// ノンブルとパ行・バ行をまだ調べていない（括弧の読み直しの結果だけがある）
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub pb_todo: bool,
@@ -106,28 +111,39 @@ pub fn forget(book: &Book, id: &str) -> Result<(), String> {
     update(book, |c| c.remove(id).is_some())
 }
 
-/// 抜けた「・」の結果だけを書く（ノンブルとパ行・バ行は、前に調べた結果を残す）
-pub fn store_dots(book: &Book, id: &str, dots: Vec<Miss>) -> Result<(), String> {
+/// 行を読み直した結果だけを書く（ノンブルとパ行・バ行は、前に調べた結果を残す）
+pub fn store_reads(book: &Book, id: &str, dots: Vec<Miss>, differs: Vec<Differ>) -> Result<(), String> {
     update(book, |c| {
-        c.entry(id.to_string()).or_insert_with(|| PageCheck { pb_todo: true, ..Default::default() }).dots = Some(dots);
+        let p = c.entry(id.to_string()).or_insert_with(|| PageCheck { pb_todo: true, ..Default::default() });
+        (p.dots, p.differs) = (Some(dots), Some(differs));
         true
     })
 }
 
-/// まだ調べていないページ（OCR の済んだものだけ）。「・」だけがまだのページも入る
+/// まだ調べていないページ（OCR の済んだものだけ）。行の読み直しだけがまだのページも入る
 pub fn todo(book: &Book) -> Vec<String> {
     let done = load(book);
     book.project
         .pages
         .iter()
-        .filter(|p| done.get(&p.id).map_or(true, |c| c.pb_todo || c.dots.is_none()) && book.pages_dir().join(format!("{}.json", p.id)).is_file())
+        .filter(|p| done.get(&p.id).map_or(true, |c| c.pb_todo || c.dots.is_none() || c.differs.is_none()) && book.pages_dir().join(format!("{}.json", p.id)).is_file())
         .map(|p| p.id.clone())
         .collect()
 }
 
+// ───────── 行の読み直し ─────────
+
+/// 読み直す行（枠と今の本文）。崩れたページは、行の形が合わないので読まない
+pub fn read_asks(page: &Page) -> Vec<([i32; 4], String)> {
+    if crate::proof::broken_page(page).is_some() {
+        return vec![];
+    }
+    page.lines.iter().filter(|l| l.role == "本文").map(|l| (l.bbox, l.text.clone())).collect()
+}
+
 // ───────── 「・」の抜け ─────────
 
-/// 読み直す行のめやす：カタカナが続く字数と、その語が本の中に出る回数（何度も出る語は、ふつうの語・もう合っている名前とみる）
+/// 「・」の抜けを見る行のめやす：カタカナが続く字数と、その語が本の中に出る回数（何度も出る語は、ふつうの語・もう合っている名前とみる）
 const KATAKANA: usize = 4;
 const RARE: usize = 3;
 
@@ -153,13 +169,9 @@ pub fn katakana_counts<'a>(pages: impl Iterator<Item = &'a Page>) -> BTreeMap<St
     n
 }
 
-/// 「・」が抜けていないか読み直す行（枠と今の本文）
-pub fn dot_asks(page: &Page, counts: &BTreeMap<String, usize>) -> Vec<([i32; 4], String)> {
-    page.lines
-        .iter()
-        .filter(|l| l.role == "本文" && katakana_words(&l.text).iter().any(|w| counts.get(w).map_or(true, |&n| n <= RARE)))
-        .map(|l| (l.bbox, l.text.clone()))
-        .collect()
+/// 「・」が抜けていないか見る行か（まれなカタカナの語があるか）
+pub fn dot_line(text: &str, counts: &BTreeMap<String, usize>) -> bool {
+    katakana_words(text).iter().any(|w| counts.get(w).map_or(true, |&n| n <= RARE))
 }
 
 /// 読み直した行 read から、抜けた「・」を探す。カタカナの隣に1字だけ足すもの

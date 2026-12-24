@@ -22,7 +22,8 @@
 //! - order：ノンブルの並びが合わないページ（順番違い・抜け）。知らせるだけ
 //! - dot：「・」の抜け（メイロブソン → メイ・ロブソン）
 //! - indent：字下げのまとまり（本文より下がった行の続き）に、字下げの注記がない。直すと注記を入れ、「段落の頭」とつながりも付け直す（indents.rs）
-//! - pb：パ行・バ行の読み違い（ロポット）。order・dot・pb は、Mac で画像を調べた結果（imgcheck.rs）から出す
+//! - pb：パ行・バ行の読み違い（ロポット）
+//! - differ：画像を読み直すと違う所（differ.rs）。order・dot・pb・differ は、Mac で画像を調べた結果（imgcheck.rs）から出す
 //!
 //! 注記（［＃…］）とルビ（《…》）の中は見ない（ruby だけはルビの中を見る）。柱・ノンブルの行は見ない。
 //! 「これは正しい」とした箇所は、ページの proof_ok に印（Issue の key）を残して、次から出さない。
@@ -502,7 +503,7 @@ fn number_issues(pages: &[Option<Page>]) -> Vec<(usize, usize, Found)> {
 }
 
 /// 読み取りが崩れているかもしれないページか（1〜2字だけの行が半分以上。20行以上のページだけ）
-fn broken_page(page: &Page) -> Option<(usize, usize)> {
+pub(crate) fn broken_page(page: &Page) -> Option<(usize, usize)> {
     let lines: Vec<&crate::convert::Line> =
         page.lines.iter().filter(|l| !is_skipped_role(&l.role) && !l.text.trim().is_empty()).collect();
     let short = lines.iter().filter(|l| l.text.trim().chars().count() <= 2).count();
@@ -654,6 +655,39 @@ impl Ctx<'_> {
             rows: vec![],
             area: None,
         }
+    }
+
+    /// 画像を読み直すと違う所
+    fn differ_issue(&self, line: usize, p: &crate::differ::Place) -> Issue {
+        let reason = if p.noted {
+            format!("画像を読み直すと「{}」（注記・ルビがかかるので、対照編集で直す）", p.to)
+        } else if self.page.lines[line].text.chars().skip(p.start).take(p.end - p.start).all(char::is_whitespace) {
+            "画像を読み直すと、ここに字がある（抜け？）".into()
+        } else if p.to.is_empty() {
+            "画像を読み直すと、この字がない（余分？）".into()
+        } else {
+            format!("画像を読み直すと「{}」（読み違い？）", p.to)
+        };
+        let fixes = if p.noted { vec![] } else { vec![p.to.clone()] };
+        let mut is = self.issue(line, found("differ", &reason, p.start, p.end, fixes));
+        // 切り抜き。字が抜けた行では今の字の位置と画像が合わないので、読み直した行での見当を使う
+        let [x, y, w, h] = is.bbox.map(f64::from);
+        let vertical = h >= w;
+        let (pos, len, size) = if vertical { (y, h, w) } else { (x, w, h) };
+        // 1字どうしの違いは大きく並べて見せるので、その字のまわりだけ（ui/common.js の pbPlace と同じ形）
+        let one = p.end - p.start == 1 && p.to.chars().count() == 1;
+        let (a, b, side) = if one {
+            let (mid, em) = ((p.from + p.until) / 2.0 * len, (p.unit * len).max(size));
+            (mid - em, mid + em, em * 0.7)
+        } else {
+            let (a, b) = ((p.from - p.unit * 2.0).max(-p.unit / 2.0) * len, (p.until + p.unit * 2.0).min(1.0 + p.unit / 2.0) * len);
+            (a, b.max(a + size), size * 0.9)
+        };
+        let mid = if vertical { x + w / 2.0 } else { y + h / 2.0 };
+        let (along, across) = ([pos + a, b - a], [mid - side, side * 2.0]);
+        let r = if vertical { [across[0], along[0], across[1], along[1]] } else { [along[0], across[0], along[1], across[1]] };
+        is.area = Some(r.map(|v| v.round() as i32));
+        is
     }
 
     fn issue(&self, line: usize, f: Found) -> Issue {
@@ -1265,8 +1299,9 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
         range_issues.push((o.index, o.line, found("range", "終わり（［＃ここで…終わり］）がない", o.start, o.end, vec![])));
     }
     range_issues.extend(number_issues(&pages));
-    // 画像で調べた結果：ページの順と、パ行・バ行
+    // 画像で調べた結果：ページの順・パ行とバ行・「・」の抜け・読み直しの違い
     let checks = crate::imgcheck::load(&book);
+    let mut differs: Vec<Issue> = Vec::new();
     let nombres: Vec<(usize, &crate::imgcheck::Nombre)> =
         book.project.pages.iter().enumerate().filter_map(|(i, e)| Some((i, checks.get(&e.id)?.nombre.as_ref()?))).collect();
     let texts: Vec<(usize, String)> = nombres.iter().map(|(i, n)| (*i, n.text.clone())).collect();
@@ -1286,6 +1321,14 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
         }
         for (line, s, e) in c.dots.iter().flatten().filter_map(|m| crate::missing::place(page, m)) {
             range_issues.push((index, line, found("dot", "画像を読み直すと、ここに「・」がある（「・」の抜け？）", s, e, vec!["・".into()])));
+        }
+        if opt.todo_only && page.status == "確認済み" {
+            continue;
+        }
+        for d in c.differs.iter().flatten() {
+            let Some(line) = page.lines.iter().position(|l| l.bbox == d.bbox && !is_skipped_role(&l.role)) else { continue };
+            let ctx = Ctx { book: &book, index, id: &e.id, page };
+            differs.extend(crate::differ::places(d, &page.lines[line].text).iter().map(|p| ctx.differ_issue(line, p)));
         }
     }
     let mut joins = Vec::new();
@@ -1373,6 +1416,13 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
         is.group = group;
         out.push(is);
     }
+    // 読み直しの違いのうち、ほかの種類（・の抜け、パ行・バ行、似た字など）が同じ直し方で出しているものは、そちらに任せる
+    let same = |a: &Issue, d: &Issue| (a.index, a.line, a.start, a.end) == (d.index, d.line, d.start, d.end) && a.fixes.first() == d.fixes.first();
+    differs.retain(|d| !out.iter().any(|a| a.kind != "short" && (same(a, d) || a.places.iter().any(|p| same(p, d)))));
+    // 字が少ない行に、抜けた字を足す候補があれば、そちらだけを出す
+    let fills = |i: &Issue| differs.iter().any(|d| !d.ok && (d.index, d.line) == (i.index, i.line) && d.fixes.iter().any(|f| f.chars().count() >= d.end - d.start + 3));
+    out.retain(|i| i.kind != "short" || !fills(i));
+    out.extend(differs);
     if !opt.with_ok {
         out.retain(|i| !i.ok);
     }
@@ -2081,19 +2131,20 @@ mod tests {
     /// 「・」の抜け：まれなカタカナの語のある行だけを読み、足す所を出す。前に調べた本は「・」だけを調べ足す
     #[test]
     fn missing_dots() {
-        use crate::imgcheck::{dot_asks, dot_hits, katakana_counts, pb_hit, store, store_dots, todo, PageCheck};
+        use crate::imgcheck::{dot_hits, dot_line, katakana_counts, pb_hit, read_asks, store, store_reads, todo, PageCheck};
         let l = |t| (t, t, "本文", false);
         let lines = [l("これはメイロブソンとロポットだ"), l("ハリウッドの人"), l("ハリウッドの夜"), l("ハリウッドの朝"), l("ハリウッドの町"), l("コナンは走る")];
         let dir = book_of("dot", &[("確認済み", &lines)]);
         let book = Book::open(&dir).unwrap();
         let page = read_page_full(&book, "0001").unwrap();
-        let asks = dot_asks(&page, &katakana_counts(std::iter::once(&page)));
+        let counts = katakana_counts(std::iter::once(&page));
+        let asks: Vec<_> = read_asks(&page).into_iter().filter(|a| dot_line(&a.1, &counts)).collect();
         assert_eq!(asks.iter().map(|a| a.1.as_str()).collect::<Vec<_>>(), ["これはメイロブソンとロポットだ"]);
         // 前の版で調べた結果（dots がない）は残し、「・」だけを足す
         let pb = pb_hit(asks[0].0, "これはメイロブソンとロポットだ", 11).into_iter().collect();
         store(&book, "0001", PageCheck { pb, ..Default::default() }).unwrap();
         assert_eq!(todo(&book), ["0001"]);
-        store_dots(&book, "0001", dot_hits(asks[0].0, &asks[0].1, "これはメイ・ロブソンと・ロボットだ")).unwrap();
+        store_reads(&book, "0001", dot_hits(asks[0].0, &asks[0].1, "これはメイ・ロブソンと・ロボットだ"), vec![]).unwrap();
         assert!(todo(&book).is_empty());
         let get = || -> Vec<Issue> { check(&dir, &Options::default()).unwrap().into_iter().filter(|i| i.kind == "dot" || i.kind == "pb").collect() };
         let v = get();
@@ -2105,6 +2156,59 @@ mod tests {
         assert_eq!(apply(&dir, fixes, "Mac").unwrap().fixed, 2);
         assert_eq!(read_page_full(&book, "0001").unwrap().lines[0].text, "これはメイ・ロブソンとロボットだ");
         assert!(get().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 画像を読み直すと違う所：1か所ずつ出して直す。ほかの種類と同じ直し方の所・確かめた所は出さない
+    #[test]
+    fn differs() {
+        use crate::imgcheck::{dot_hits, store_reads, todo};
+        let l = |t| (t, t, "本文", false);
+        let lines = [
+            l("去情を変えてメイロブソンは言うのだった"),
+            l("問題は、という点にあった"),
+            l("ごくふつうの長さの行がここに三つ並んでいる"),
+            l("ごくふつうの長さの行がここに三つ並んでいる"),
+            l("ごくふつうの長さの行がここに三つ並んでいる"),
+        ];
+        let dir = book_of("differ", &[("確認済み", &lines), ("未確認", &[l("第二章")])]);
+        let book = Book::open(&dir).unwrap();
+        let page = read_page_full(&book, "0001").unwrap();
+        let reads = ["表情を変えてメイ・ロブソンは言うのだった。", "問題は、だれがいつそこに行くのか、という点にあった", "ごくふつうの長さの行がここに二つ並んでいる"];
+        let both: Vec<_> = page.lines.iter().zip(reads).map(|(l, r)| (l.bbox, l.text.as_str(), r)).collect();
+        let get = |todo_only: bool| -> Vec<Issue> {
+            let v = check(&dir, &Options { todo_only, with_ok: false }).unwrap();
+            v.into_iter().filter(|i| ["differ", "dot", "short"].contains(&i.kind.as_str())).collect()
+        };
+        assert_eq!(get(false).iter().map(|i| (i.kind.as_str(), i.line)).collect::<Vec<_>>(), [("short", 1)]);
+        let file = std::fs::read_to_string(dir.join("pages/0001.json")).unwrap();
+        store_reads(
+            &book,
+            "0001",
+            both.iter().flat_map(|(b, t, r)| dot_hits(*b, t, r)).collect(),
+            both.iter().filter_map(|(b, t, r)| crate::differ::compare(*b, t, r, &[])).collect(),
+        )
+        .unwrap();
+        // ノンブルとパ行・バ行はまだなので、調べるページのまま。ページのファイルは変わらない
+        assert_eq!(todo(&book), ["0001", "0002"]);
+        assert_eq!(std::fs::read_to_string(dir.join("pages/0001.json")).unwrap(), file);
+        let v = get(false);
+        let short: Vec<_> = v.iter().map(|i| (i.kind.as_str(), i.line, i.start, i.end, i.fixes[0].as_str())).collect();
+        assert_eq!(
+            short,
+            [("differ", 0, 0, 1, "表"), ("dot", 0, 8, 8, "・"), ("differ", 0, 19, 19, "。"), ("differ", 1, 4, 4, "だれがいつそこに行くのか、"), ("differ", 2, 14, 15, "二")]
+        );
+        // 1字の違いは、その字のまわり（縦は2字分）を切り抜く
+        let [_, y, w, h] = v[0].area.unwrap();
+        assert_eq!((y, w, h), (81, 53, 76));
+        assert!(get(true).is_empty());
+        // 直す・正しい
+        accept(&dir, vec![Accept { id: v[4].id.clone(), key: v[4].key.clone() }], true, "Mac").unwrap();
+        let fix = |i: &Issue| Fix { id: i.id.clone(), line: i.line, start: i.start, end: i.end, text: i.text.clone(), to: i.fixes[0].clone(), join: false, split: false, rows: vec![] };
+        assert_eq!(apply(&dir, v[..1].iter().chain(&v[2..4]).map(fix).collect(), "Mac").unwrap().fixed, 3);
+        assert_eq!(get(false).iter().map(|i| i.kind.as_str()).collect::<Vec<_>>(), ["dot"]);
+        let page = read_page_full(&book, "0001").unwrap();
+        assert_eq!((page.lines[0].text.as_str(), page.lines[1].text.as_str()), ("表情を変えてメイロブソンは言うのだった。", reads[1]));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2154,7 +2258,7 @@ mod tests {
         // 5ページ目（行がない）から 5・6 に戻っている
         for (i, n) in ["5", "6", "7", "8", "5", "6"].iter().enumerate() {
             let pb = if i == 0 { pb_hit([900, 100, 20, 800], "あのロポットと", 3).into_iter().collect() } else { vec![] };
-            store(&book, &format!("{:04}", i + 1), PageCheck { nombre: Some(Nombre { bbox: [1, 2, 3, 4], text: n.to_string() }), pb, dots: Some(vec![]), ..Default::default() }).unwrap();
+            store(&book, &format!("{:04}", i + 1), PageCheck { nombre: Some(Nombre { bbox: [1, 2, 3, 4], text: n.to_string() }), pb, dots: Some(vec![]), differs: Some(vec![]), ..Default::default() }).unwrap();
         }
         assert!(todo(&book).is_empty());
         let get = || -> Vec<Issue> { check(&dir, &Options::default()).unwrap().into_iter().filter(|i| i.kind == "pb" || i.kind == "order").collect() };

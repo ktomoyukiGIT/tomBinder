@@ -1,6 +1,6 @@
 [package]
 name = "tombinder"
-version = "0.12.1"
+version = "0.12.2"
 description = "自炊した縦書き書籍の画像をOCRし、修正して1冊にまとめるアプリ"
 edition = "2021"
 license = "MIT"

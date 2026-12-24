@@ -1,6 +1,6 @@
 [package]
 name = "tombinder-mobile"
-version = "0.12.1"
+version = "0.12.2"
 description = "tomBinder の Android 版（確認・修正用）"
 edition = "2021"
 license = "MIT"

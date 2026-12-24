@@ -33,6 +33,7 @@ const PF_KINDS = [
   ["ruby", "ルビの小さいかな"],
   ["number", "章番号の並び"],
   ["short", "字が少ない"],
+  ["differ", "読み直しの違い"],
   ["dot", "・の抜け"],
   ["pb", "パ行・バ行"],
   ["order", "ページの順"],
@@ -171,7 +172,7 @@ function pfRow(h, k) {
     (h.status === "確認済み" ? ' <span class="sr-done">✓ 確認済み</span>' : "") +
     (h.group_ok ? " ・この本ではどちらでもよい語" : h.ok ? " ・「正しい」にした所" : "") +
     `</div><div class="pf-reason">${srEsc(h.reason)}</div>` +
-    `<div class="sr-ctx">${srEsc(h.before)}<mark>${h.join ? "⏎" : h.kind === "dot" ? "・" : srEsc(h.matched)}</mark>${srEsc(h.after)}</div>`;
+    `<div class="sr-ctx">${srEsc(h.before)}<mark>${srEsc(pfMark(h))}</mark>${srEsc(h.after)}</div>`;
   if (cur.place) info.append(pfPlaceText(cur));
   const acts = document.createElement("div");
   acts.className = "pf-acts";
@@ -256,10 +257,10 @@ function pfRow(h, k) {
   return row;
 }
 
-/** 切り抜き。崩れたページはページ全体を小さく、字下げは行の頭のまわりをまとめて、パ行・バ行は字を大きく並べる */
+/** 切り抜き。崩れたページはページ全体を小さく、字下げは行の頭のまわりをまとめて、1字どうしの違いは字を大きく並べる */
 function pfCrop(h) {
-  if (h.kind === "pb") return pbCompare(h, PF.obs);
-  if (h.area) return pfArea(h, PF.obs, 240);
+  const wide = pfPicture(h, PF.obs, 240);
+  if (wide) return wide;
   if (h.kind !== "broken") return srCrop(h, PF.obs);
   const d = document.createElement("div");
   d.className = "pf-page";
@@ -364,7 +365,7 @@ listen("proof-reread-progress", (ev) => {
   if (PF.busy && total) pfMsg(`読み直しています…（${done}／${total}ページ）`);
 });
 
-// ───────── 画像で調べる（ページの順・パ行とバ行・「・」の抜け） ─────────
+// ───────── 画像で調べる（読み直しの違い・「・」の抜け・パ行とバ行・ページの順） ─────────
 
 /** ボタンの表示：まだ調べていないページの数・途中なら進み具合（押すとやめる） */
 async function pfImgButton() {
@@ -411,8 +412,8 @@ async function pfImgCheck() {
   if (currentBook()?.dir !== b.dir || !$("dlg-proof").open) return;
   if (!PF.busy) await pfRun();
   else pfImgButton();
-  const n = PF.issues.filter((h) => ["pb", "order", "dot"].includes(h.kind)).length;
-  pfMsg(cls ? msg : `${msg}「・の抜け」「パ行・バ行」「ページの順」は${n}か所です`, cls);
+  const n = PF.issues.filter((h) => ["differ", "dot", "pb", "order"].includes(h.kind)).length;
+  pfMsg(cls ? msg : `${msg}「読み直しの違い」「・の抜け」「パ行・バ行」「ページの順」は${n}か所です`, cls);
 }
 
 listen("proof-image-progress", (ev) => {

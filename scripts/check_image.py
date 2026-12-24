@@ -1,20 +1,22 @@
-"""tomBinder：校正のために、画像を調べる（校正の「ページの順」「パ行・バ行」「・の抜け」。仕様書15章）。
+"""tomBinder：校正のために、画像を調べる（校正の「読み直しの違い」「・の抜け」「パ行・バ行」「ページの順」。仕様書15章）。
 
 NDLOCR-Lite の文字認識モデル（PARSeq 30／50／100字用）で、ページごとに
 - ノンブル（ページ番号）を読む
 - パ行・バ行の字を、前後2字ずつの短い切り抜きで読み直し、反対の字（パ ↔ バ）とどちらが確からしいかを比べる
   （行をまるごと読むと、長い行は字が縮んで、濁点と半濁点が見分けられないことがある。ndlocr-lite の課題72）
-- カタカナの続く行を読み直す（読み直しにだけある「・」は、アプリの側で探す）
+- 本文の行を広めに切り抜いて読み直す（今の行との違いは、アプリの側で探す）。1字どうしの違いは、パ行・バ行と同じ
+  短い切り抜きで比べ、今の字のほうが確からしければ keep に入れる（読み直しのほうの読み違いを、一覧に出さないため）
 
 使い方：python check_image.py --src <ndlocr-lite/src>   （標準入力に JSON）
   入力  {"jobs": [{"id": "0001", "image": "…", "nombre": [x, y, w, h] か null,
                    "lines": [{"box": […], "text": "画像にある字だけの行", "at": [[3, "ボ"]]}],
-                   "dots": [[x, y, w, h]]}]}
-  出力  1ページごとに1行。{"id": "0001", "nombre": "12", "pb": [[行, 何文字目か, 点]], "dots": ["読み"]}
+                   "reads": [{"box": […], "text": "画像にある字だけの行"}]}]}
+  出力  1ページごとに1行。{"id": "0001", "nombre": "12", "pb": [[行, 何文字目か, 点]], "reads": [["読み", [何文字目か]]]}
         点は反対の字のほうが確からしいほど大きい（0より大きければ、読み違いらしい）。判定できない字は出さない
         読めない画像のページは {"id": "0001", "error": "…"}
 """
 import argparse
+import difflib
 import json
 import re
 import sys
@@ -61,7 +63,7 @@ def read_scores(rec, c):
     return "".join(rec.charlist[j - 1] for j in best[:n]), lp
 
 
-def pb_score(recs, index, img, box, text, i, other):
+def swap_score(recs, index, img, box, text, i, other):
     """text の i 文字目が other（反対の字）らしい点。前後の字が一緒に読めたときだけ数える（なければ None）"""
     x, y, w, h = (int(v) for v in box)
     n = len(text)
@@ -90,6 +92,29 @@ def pb_score(recs, index, img, box, text, i, other):
     return total if hit else None
 
 
+def flat(c):
+    """書き方だけの差（全角と半角・ダーシ・引用符・山括弧）をならした字（core/src/differ.rs の flat と同じ見方）"""
+    c = unicodedata.normalize("NFKC", c)
+    for group in ("―—─–‐-", "〝〟“”\"", "‘’'", "〈<", "〉>", "・·"):
+        if c in group:
+            return group[0]
+    return c
+
+
+def keeps(recs, index, img, box, text, read):
+    """今の行 text と読み直した行 read で違う字のうち、短い切り抜きで見ると今の字のほうが確からしいもの（何文字目か）"""
+    out = []
+    for op, a, b, c, d in difflib.SequenceMatcher(None, text, read, False).get_opcodes():
+        if op != "replace" or b - a != d - c:
+            continue
+        for i, other in zip(range(a, b), read[c:d]):
+            if text[i] in index and other in index and flat(text[i]) != flat(other):
+                s = swap_score(recs, index, img, box, text, i, other)
+                if s is not None and s <= 0:
+                    out.append(i)
+    return out
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", required=True)
@@ -110,11 +135,14 @@ def main():
         pb = []
         for k, ln in enumerate(job["lines"]):
             for i, other in ln["at"]:
-                d = pb_score(recs, index, rgb, ln["box"], ln["text"], i, other)
+                d = swap_score(recs, index, rgb, ln["box"], ln["text"], i, other)
                 if d is not None:
                     pb.append([k, i, round(d, 1)])
-        dots = [read_wide(recs, img, box) for box in job.get("dots", [])]
-        print(json.dumps({"id": job["id"], "nombre": nombre, "pb": pb, "dots": dots}, ensure_ascii=False), flush=True)
+        reads = []
+        for ln in job.get("reads", []):
+            t = read_wide(recs, img, ln["box"])
+            reads.append([t, keeps(recs, index, rgb, ln["box"], ln["text"], t)])
+        print(json.dumps({"id": job["id"], "nombre": nombre, "pb": pb, "reads": reads}, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":

@@ -542,7 +542,7 @@ async fn proof_image_todo(dir: String) -> Result<usize, String> {
     Ok(tombinder_core::imgcheck::todo(&project::Book::open(&PathBuf::from(dir))?).len())
 }
 
-/// 画像で調べる（ノンブルと、パ行・バ行の字）。結果は本の image_check.json に書く（ページのファイルは変えない）。
+/// 画像で調べる（本文の行の読み直し・ノンブル・パ行とバ行の字）。結果は本の image_check.json に書く（ページのファイルは変えない）。
 /// 1ページ読むごとに "proof-image-progress"（{dir, done, total}）を送る
 #[tauri::command]
 async fn proof_image_check(app: AppHandle, state: State<'_, AppState>, dir: String) -> Result<imgcheck::Summary, String> {

@@ -297,4 +297,20 @@ test("パ行・バ行の拡大：注記・ルビを数えずに、その字の�
   assert.deepEqual(at("｜𠮷《よし》［＃傍点］のロポットと", [900, 100, 20, 140]), [896, 150, 28, 40, 20]);
   // 横書き
   assert.deepEqual(at("あのロポットと", [100, 900, 140, 20]), [150, 896, 40, 28, 20]);
+  // 位置を中心部で決めたもの（読み直しの違い）は、それを使う
+  const p = pbPlace({ text: "あ", box: [0, 0, 1, 1], start: 0, area: [896, 150, 28, 40] });
+  assert.deepEqual([[...p.box], Math.round(p.em)], [[896, 150, 28, 40], 20]);
+});
+
+test("校正の「読み直しの違い」：印の字と、候補のボタンの文字", () => {
+  const { pfMark, pfLabel } = runInNewContext(`${readFileSync(new URL("../ui/common.js", import.meta.url), "utf8")}\n;({ pfMark, pfLabel })`);
+  const mark = (kind, matched, ...fixes) => pfMark({ kind, matched, fixes });
+  assert.equal(mark("differ", "", "と先生が答えた。"), "と先生が答えた。"); // 抜けは、足す字を見せる
+  assert.equal(mark("differ", "　", "」"), "」"); // 空白も抜けとみる
+  assert.equal(mark("differ", "ポ", "ボ"), "ポ");
+  assert.equal(mark("differ", "＃"), "＃"); // 候補のない所は、今の字
+  assert.equal(mark("dot", "", "・"), "・");
+  assert.equal(pfLabel({ kind: "differ" }, "ボ"), "ボ");
+  assert.equal(pfLabel({ kind: "differ" }, ""), "（消す）");
+  assert.equal(pfLabel({ kind: "differ" }, "一二三四五六七八九十一"), "「一二三四五六七八」から11字");
 });

@@ -452,12 +452,16 @@ pub fn reocr_pages(dir: &Path) -> Result<Vec<String>, String> {
         .collect())
 }
 
-/// 読み直しの候補を整え（convert::clean_cand）、空のものと重なるものを除く（右クリックの読み直しとまとめての読み直しで共通）
-/// rules は本の規則（段階10③。整えたあとに当てる）
+/// 読み直した行を、取り込みと同じに整える（convert::clean_cand）。rules は本の規則（整えたあとに当てる）
+pub fn clean_read(page: &Page, i: usize, read: &str, rules: &[crate::project::Rule]) -> String {
+    crate::search::apply_rules(&crate::convert::clean_cand(page, i, read), rules)
+}
+
+/// 読み直しの候補を整え（clean_read）、空のものと重なるものを除く（右クリックの読み直しとまとめての読み直しで共通）
 pub fn clean_cands(page: &Page, i: usize, cs: Vec<crate::convert::Cand>, rules: &[crate::project::Rule]) -> Vec<crate::convert::Cand> {
     let mut v: Vec<crate::convert::Cand> = Vec::new();
     for c in cs {
-        let text = crate::search::apply_rules(&crate::convert::clean_cand(page, i, &c.text), rules);
+        let text = clean_read(page, i, &c.text, rules);
         // その行の読み取ったルビを入れ直す（2026-11-18。候補を選んでもルビが消えないように）
         let text = match page.lines.get(i) {
             Some(l) => crate::ruby::with_rubies(l, &text),
