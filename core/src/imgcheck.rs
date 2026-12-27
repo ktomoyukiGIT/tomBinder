@@ -120,13 +120,14 @@ pub fn store_reads(book: &Book, id: &str, dots: Vec<Miss>, differs: Vec<Differ>)
     })
 }
 
-/// まだ調べていないページ（OCR の済んだものだけ）。行の読み直しだけがまだのページも入る
+/// まだ調べていないページ（OCR の済んだものだけ。画像のページは除く）。行の読み直しだけがまだのページも入る
 pub fn todo(book: &Book) -> Vec<String> {
     let done = load(book);
     book.project
         .pages
         .iter()
         .filter(|p| done.get(&p.id).map_or(true, |c| c.pb_todo || c.dots.is_none() || c.differs.is_none()) && book.pages_dir().join(format!("{}.json", p.id)).is_file())
+        .filter(|p| crate::library::read_page(book, &p.id).map_or(true, |pg| !pg.picture))
         .map(|p| p.id.clone())
         .collect()
 }

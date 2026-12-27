@@ -1,6 +1,6 @@
 // Mac 版と Android 版で同じ、小さな道具とページの保存（ui/ が元で、ビルドの前に mobile/ui/ へ写す）。
 // 版ごとの側で決めておくもの：$・invoke・currentBook（開いている本）・updatePageSummary・loadPageAt・lineGroup、
-// 対照編集の状態 ED、保存の様子の表示 setSaveState、保存できなかったときの知らせ saveFailed。
+// 対照編集の状態 ED、画像のページの表示 renderPicture、保存の様子の表示 setSaveState、保存できなかったときの知らせ saveFailed。
 // どれも関数の中でだけ使うので、このファイルは先に読み込んでよい
 
 const AUTOSAVE_MS = 1500;
@@ -116,9 +116,9 @@ function pbCompare(h, obs) {
   return wrap;
 }
 
-/** 自信度の低い行か（手で足した枠は数えない） */
+/** 自信度の低い行か（手で足した枠と、無視の行は数えない） */
 function isLow(l) {
-  return !l.hand && l.conf < (currentBook()?.low_conf ?? 0.9);
+  return !l.hand && l.role !== IGNORED && l.conf < (currentBook()?.low_conf ?? 0.9);
 }
 
 /** 画像の上の、i 行目の枠を描き直す */
@@ -133,6 +133,19 @@ async function gotoPage(i) {
   if (!b || i < 0 || i >= b.pages.length) return;
   if (!(await flushSave())) return;
   await loadPageAt(i);
+}
+
+/** このページを「画像のページ」（文字を書き出し・校正・検索に使わない）にする・やめる。行はそのまま残る。
+ *  確かめる文字がないので確認済みにし、やめたら元の状態に戻す（開き直したあとなら未確認に） */
+function setPicture(on) {
+  const p = ED.page;
+  if (!p || !!p.picture === on) return;
+  p.picture = on;
+  const before = ED.picBefore;
+  ED.picBefore = on ? p.status : null;
+  p.status = on ? "確認済み" : before || "未確認";
+  renderPicture();
+  markDirty();
 }
 
 // ───────── ページの保存 ─────────
@@ -157,6 +170,7 @@ function currentEdit() {
       blank: l.blank || 0, // この後の空行（段階10②）
     })),
     reocr: p.reocr ?? null, // 「OCRし直す」の印（2026-11-14）
+    picture: !!p.picture, // 画像のページ
     ...(p._marks ? { marks: p.marks } : {}), // 読まない領域を行にしたとき（段階9）
   };
 }

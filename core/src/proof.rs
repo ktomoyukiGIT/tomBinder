@@ -25,12 +25,12 @@
 //! - pb：パ行・バ行の読み違い（ロポット）
 //! - differ：画像を読み直すと違う所（differ.rs）。order・dot・pb・differ は、Mac で画像を調べた結果（imgcheck.rs）から出す
 //!
-//! 注記（［＃…］）とルビ（《…》）の中は見ない（ruby だけはルビの中を見る）。柱・ノンブルの行は見ない。
+//! 注記（［＃…］）とルビ（《…》）の中は見ない（ruby だけはルビの中を見る）。柱・ノンブル・無視の行と、画像のページは見ない。
 //! 「これは正しい」とした箇所は、ページの proof_ok に印（Issue の key）を残して、次から出さない。
 
 use crate::convert::{fix_line, is_skipped_role, Page};
 use crate::indents::Row;
-use crate::library::{read_page_full, write_page};
+use crate::library::{read_page_full, read_page_text, write_page};
 use crate::project::Book;
 use serde::{Deserialize, Serialize};
 use std::path::Path;
@@ -1198,7 +1198,7 @@ fn missing_partner(page: &Page, check: Option<&crate::imgcheck::PageCheck>, line
 /// 本全体の怪しい所
 pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
     let book = Book::open(dir)?;
-    let pages: Vec<Option<Page>> = book.project.pages.iter().map(|e| read_page_full(&book, &e.id).ok()).collect();
+    let pages: Vec<Option<Page>> = book.project.pages.iter().map(|e| read_page_text(&book, &e.id).ok()).collect();
     let mut out: Vec<Issue> = Vec::new();
     let mut opens: Vec<Open> = Vec::new();
     // 範囲の注記は、本の頭から順に見る（未確認のページだけのときも、数えるのは全ページ）
@@ -1302,8 +1302,10 @@ pub fn check(dir: &Path, opt: &Options) -> Result<Vec<Issue>, String> {
     // 画像で調べた結果：ページの順・パ行とバ行・「・」の抜け・読み直しの違い
     let checks = crate::imgcheck::load(&book);
     let mut differs: Vec<Issue> = Vec::new();
+    // 画像のページのノンブルは、前に読んであっても使わない
+    let words = |i: usize| pages[i].as_ref().map_or(true, |p| !p.picture);
     let nombres: Vec<(usize, &crate::imgcheck::Nombre)> =
-        book.project.pages.iter().enumerate().filter_map(|(i, e)| Some((i, checks.get(&e.id)?.nombre.as_ref()?))).collect();
+        book.project.pages.iter().enumerate().filter(|&(i, _)| words(i)).filter_map(|(i, e)| Some((i, checks.get(&e.id)?.nombre.as_ref()?))).collect();
     let texts: Vec<(usize, String)> = nombres.iter().map(|(i, n)| (*i, n.text.clone())).collect();
     for j in crate::imgcheck::order_jumps(&texts) {
         let (Some(page), Some((_, n))) = (&pages[j.index], nombres.iter().find(|(i, _)| *i == j.index)) else { continue };
@@ -2209,6 +2211,64 @@ mod tests {
         assert_eq!(get(false).iter().map(|i| i.kind.as_str()).collect::<Vec<_>>(), ["dot"]);
         let page = read_page_full(&book, "0001").unwrap();
         assert_eq!((page.lines[0].text.as_str(), page.lines[1].text.as_str()), ("表情を変えてメイロブソンは言うのだった。", reads[1]));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 画像のページと「無視」の行は、校正・検索・書き出し・画像で調べるに出ない。行はファイルに残り、やめれば元に戻る
+    #[test]
+    fn picture_and_ignored() {
+        use crate::imgcheck::{store, todo, Nombre, PageCheck};
+        use crate::library::{page_summary, save_page, set_picture};
+        let cover: &[(&str, &str, &str, bool)] = &[("表紙の字。。", "表紙の字。。", "本文", false)];
+        let body: &[(&str, &str, &str, bool)] = &[
+            ("朝から雨が降って", "朝から雨が降って", "本文", true),
+            ("図の字。。", "図の字。。", "本文", true),
+            ("いた。", "いた。", "本文", false),
+        ];
+        let dir = book_of("picture", &[("未確認", cover), ("未確認", body)]);
+        let book = Book::open(&dir).unwrap();
+        let kinds = || -> Vec<(usize, String)> { check(&dir, &Options::default()).unwrap().into_iter().map(|i| (i.index, i.kind)).collect() };
+        let query = || crate::search::Query { kind: "text".into(), from: "字".into(), to: "".into(), loose: true, todo_only: false };
+        let found = || crate::search::find(&dir, &query()).unwrap().len();
+        let texts = || -> Vec<String> { crate::binder::build_book(&book).paras.iter().map(|p| p.text()).filter(|t| !t.is_empty()).collect() };
+        assert_eq!(kinds(), [(0, "punct".to_string()), (1, "punct".to_string())]);
+        assert_eq!((found(), todo(&book).len()), (2, 2));
+
+        // ページ一覧から：画像のページにすると、確認済みになる
+        let s = set_picture(&dir, "0001", true, "Mac").unwrap();
+        assert_eq!((s.picture, s.status.as_str(), s.lines, s.low, s.ruby_read), (true, "確認済み", 0, 0, true));
+        assert_eq!(kinds(), [(1, "punct".to_string())]);
+        assert_eq!((found(), todo(&book)), (1, vec!["0002".to_string()]));
+        // 書き出しには、文字の代わりに図の印だけ（元のファイル名）
+        assert_eq!(texts(), ["［＃図（a.jpg）入る］", "朝から雨が降って図の字。。いた。"]);
+        // 前に読んであったノンブルも使わない
+        let nombre = |id: &str, n: &str| store(&book, id, PageCheck { nombre: Some(Nombre { bbox: [1, 2, 3, 4], text: n.into() }), ..Default::default() }).unwrap();
+        nombre("0001", "90");
+        nombre("0002", "2");
+        assert_eq!(kinds(), [(1, "punct".to_string())]);
+
+        // 行を「無視」に：前後の行がつながる
+        let edit = r#"{"status":"未確認","continues":false,"lines":[
+            {"text":"朝から雨が降って","role":"本文","indent":false,"joins":true},
+            {"text":"図の字。。","role":"無視","indent":false,"joins":true},
+            {"text":"いた。","role":"本文","indent":false,"joins":false}]}"#;
+        save_page(&dir, "0002", serde_json::from_str(edit).unwrap(), "Mac").unwrap();
+        assert!(kinds().is_empty());
+        assert_eq!((found(), texts()), (0, vec!["［＃図（a.jpg）入る］".to_string(), "朝から雨が降っていた。".to_string()]));
+
+        // 画像のページのまま保存しても（picture を送らない古い画面でも）印と行は残る。プレビューにも字は出ない
+        let edit = |picture: &str| format!(r#"{{"status":"確認済み","continues":false,{picture}"lines":[{{"text":"表紙の字。。","role":"本文","indent":false}}]}}"#);
+        let old = || serde_json::from_str(&edit("")).unwrap();
+        assert!(save_page(&dir, "0001", old(), "Mac").unwrap().picture);
+        let shown = |e| crate::binder::page_preview(&dir, 0, e).unwrap().paras.iter().map(|p| p.text()).collect::<String>();
+        assert!(shown(old()).starts_with("［＃図（a.jpg）入る］") && !shown(old()).contains("表紙"));
+        assert!(shown(serde_json::from_str(&edit(r#""picture":false,"#)).unwrap()).contains("表紙"));
+        // やめると、元の文字が戻って未確認に
+        let s = set_picture(&dir, "0001", false, "Android").unwrap();
+        assert_eq!((s.picture, s.status.as_str(), s.lines), (false, "未確認", 1));
+        assert_eq!(kinds(), [(0, "punct".to_string())]);
+        assert!(!std::fs::read_to_string(dir.join("pages/0001.json")).unwrap().contains("picture"));
+        assert!(!page_summary(&dir, "0002").unwrap().picture);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

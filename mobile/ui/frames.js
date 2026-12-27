@@ -6,6 +6,7 @@
 
 var FR = {
   on: false,
+  ignore: false, // 「ここは無視」の間（囲んだ行・押した行を無視にする）
   undo: [],
   add: false, // 「＋」を押して、描くのを待っている
   drag: null,
@@ -23,13 +24,15 @@ function frameReset() {
   frameBar();
 }
 
-function frameMode(on) {
+function frameMode(on, ignore = false) {
   FR.on = on;
+  FR.ignore = on && ignore;
   FR.add = false;
   FR.pointers = 0;
   FR.split = null;
   $("ed-stage").classList.toggle("framing", on);
-  $("fr-toggle").classList.toggle("on", on);
+  $("fr-toggle").classList.toggle("on", on && !ignore);
+  $("ig-toggle").classList.toggle("on", FR.ignore);
   applyFrameVis(); // 枠を隠していても、直している間は出す（段階10①）
   frameDecorate();
   frameBar();
@@ -38,7 +41,7 @@ function frameMode(on) {
 /** 長押しのメニューから：その行を選んで「枠」に入る */
 function frameOpenFor(i) {
   setTab("img");
-  if (!FR.on) frameMode(true);
+  if (!FR.on || FR.ignore) frameMode(true);
   selectLine(i);
 }
 
@@ -66,6 +69,12 @@ function frameBar() {
     s.textContent = t;
     bar.append(s);
   };
+  if (FR.ignore) {
+    hint("本文に入れない所を指で囲む。枠を1つずつ押しても（もう一度で戻る）");
+    btn("元に戻す", frameUndo, { disabled: !FR.undo.length });
+    btn("完了", () => frameMode(false));
+    return;
+  }
   if (FR.split) {
     const vert = FR.split.axis === "x";
     hint("線を動かして位置を決める");
@@ -115,7 +124,7 @@ function frameDecorate() {
     const b = FR.drag.box;
     g.append(svgEl("rect", { x: b[0], y: b[1], width: b[2], height: b[3], class: "fr-ghost", "vector-effect": "non-scaling-stroke" }));
   }
-  if (l && !FR.split && (!FR.drag || FR.drag.kind !== "draw")) {
+  if (l && !FR.split && !FR.ignore && (!FR.drag || FR.drag.kind !== "draw")) {
     const [x, y, w, h] = FR.drag?.box || l.box;
     const vs = 12 / s, hs = 34 / s; // 見た目は 12px、触れる範囲は 34px
     const pts = {
@@ -171,7 +180,9 @@ async function frameReload(sel) {
   ED.sel = -1;
   syncLastJoin();
   renderSvg();
+  const top = $("ed-lines").scrollTop;
   renderLines();
+  requestAnimationFrame(() => ($("ed-lines").scrollTop = top)); // 入力欄の高さが決まったあとで
   if (sel >= 0 && sel < p.lines.length) selectLine(sel);
   renderSelLine();
   renderCrop();
@@ -221,7 +232,8 @@ svgNode.addEventListener("pointerdown", (e) => {
   const g = e.target.closest?.("g[data-i]");
   const hit = g ? Number(g.dataset.i) : -1;
   let kind = null;
-  if (h && ED.sel >= 0) kind = "resize";
+  if (FR.ignore) kind = "draw"; // どこから引いても囲む。動かさずに離したら、その枠だけ
+  else if (h && ED.sel >= 0) kind = "resize";
   else if (FR.add) kind = "draw";
   else if (hit >= 0 && hit === ED.sel) kind = "move";
   else if (hit < 0 && e.target.dataset?.m != null) {
@@ -233,7 +245,7 @@ svgNode.addEventListener("pointerdown", (e) => {
   if (!kind) return;
   e.preventDefault();
   const l = ED.page.lines[ED.sel];
-  FR.drag = { kind, h, p0: p, orig: l ? l.box.slice() : null, box: null, moved: false };
+  FR.drag = { kind, h, hit, p0: p, orig: l ? l.box.slice() : null, box: null, moved: false };
   svgNode.setPointerCapture(e.pointerId);
 });
 
@@ -277,6 +289,14 @@ function frameUp(e) {
     svgNode.releasePointerCapture(e.pointerId);
   } catch (_) {}
   if (d.kind === "cut") return;
+  if (FR.ignore) {
+    frameDecorate();
+    if (e.type === "pointercancel") return;
+    const idxs = d.box ? linesInBox(d.box) : d.hit >= 0 ? [d.hit] : [];
+    if (idxs.length) frameIgnore(idxs);
+    else if (d.box) toast("囲んだ中に、行の枠がありません");
+    return;
+  }
   if (!d.moved || !d.box) {
     frameDecorate();
     return;
@@ -296,4 +316,16 @@ function frameUp(e) {
 svgNode.addEventListener("pointerup", frameUp);
 svgNode.addEventListener("pointercancel", frameUp);
 
-$("fr-toggle").onclick = () => ED.page && frameMode(!FR.on);
+$("fr-toggle").onclick = () => ED.page && frameMode(!FR.on || FR.ignore);
+/** 「無視」のボタン：本文に入れない所を囲むか、ページごと画像にするか */
+$("ig-toggle").onclick = () => {
+  if (!ED.page) return;
+  if (FR.ignore) return frameMode(false);
+  sheet(
+    [
+      { label: "ここは無視（本文に入れない所を囲む）", act: () => frameMode(true, true) },
+      { label: "このページは画像（文字を使わない）", on: !!ED.page.picture, act: () => setPicture(!ED.page.picture) },
+    ],
+    "本文に入れない（書き出し・校正・検索に出ません）"
+  );
+};

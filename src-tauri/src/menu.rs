@@ -60,7 +60,7 @@ const ANNOT_DECOS: [(&str, &str); 14] = [
 ];
 
 /// 役割（編集＞行の役割）。ui の ROLES と同じ順
-pub const ROLES: [&str; 6] = ["本文", "見出し", "柱", "ノンブル", "その他", "割注"];
+pub const ROLES: [&str; 7] = ["本文", "見出し", "柱", "ノンブル", "その他", "割注", "無視"];
 
 pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
     let mut b = Builder { app, map: HashMap::new() };
@@ -153,6 +153,10 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&b.it("frame_merge", "選んだ行の枠をまとめる", None)?)
         .item(&b.it("frame_delete", "選んだ行（枠）を消す", None)?)
         .item(&b.it("frame_undo", "枠の操作を取り消す", Some("CmdOrCtrl+Alt+Z"))?)
+        .separator()
+        // 本文に入れない所
+        .item(&b.ck("frame_ignore", "ここは無視（囲んで選ぶ）", None)?)
+        .item(&b.ck("picture", "このページは画像", None)?)
         .separator()
         .item(&b.ck("status", "確認済み", None)?)
         .build()?;

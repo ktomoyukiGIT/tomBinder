@@ -58,7 +58,7 @@ function replaceRange(inp, from, to, text, caret) {
 
 /** 範囲の注記を入れる。part："open"＝始まりだけ、"close"＝終わりだけ（ページをまたぐ範囲用）。
  *  入力欄にカーソルがあれば、その位置に入れる（rangeCaretEdit。2026-11-27）。ただし数行を選んで始まりと終わりの
- *  両方を入れるときは、最初の行の頭と最後の行の後ろに入れる（柱・ノンブルは端にしない） */
+ *  両方を入れるときは、最初の行の頭と最後の行の後ろに入れる（柱・ノンブル・無視は端にしない） */
 function applyRange(kind, n, part) {
   const r = selRange();
   const inp = annotTarget();

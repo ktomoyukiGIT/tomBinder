@@ -407,6 +407,15 @@ button.barbtn { min-height: 34px; padding: 4px 10px; font-size: 14px; }
 .ln-head .flags .f-hand { color: #8a1077; border-color: #8a1077; }
 #ed-stage.framing #ed-svg rect.mark { pointer-events: all; fill: rgba(128, 128, 128, 0.08); }
 
+/* 本文に入れない所：役割「無視」と、画像のページ */
+.lb.r-skip .box { stroke: #777; stroke-dasharray: 2 3; fill: rgba(90, 90, 90, 0.35); }
+.role.r-skip { color: var(--muted); }
+#ed-zoom #ig-toggle.on, .pcard.pic .st { background: #5d6470; color: #fff; }
+#ed-picnote { display: block; width: 100%; min-height: 34px; border: none; border-radius: 0; text-align: left; padding: 6px 12px; font-size: 14px; background: rgba(93, 100, 112, 0.2); }
+#ed-picnote[hidden] { display: none; }
+#view-edit.picture #ed-lines { opacity: 0.45; }
+#view-edit.picture #ed-svg { opacity: 0.25; }
+
 /* 枠を隠す（段階10①） */
 #ed-stage.noframes #ed-svg { visibility: hidden; }
 #ed-zoom #ed-eye { display: flex; align-items: center; padding: 4px 7px; }

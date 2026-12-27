@@ -33,11 +33,11 @@
 
 ## 確かめ方
 ```
-cd core && cargo test              # 85件＋受け渡しの見本2件（core/tests/handoff）
+cd core && cargo test              # 87件＋受け渡しの見本2件（core/tests/handoff）
 cd src-tauri && cargo test         # 8件
 cd mobile/src-tauri && cargo test  # 2件
 node scripts/check_ui.mjs          # 画面の JS・CSS：文法・読み込み・名前の重なり・写し
-node scripts/test_ui.mjs           # 共有の JS の動き：注記の位置、プレビューで本文・読みが残るか、保存と枠の操作、校正の字の拡大と印（22件）
+node scripts/test_ui.mjs           # 共有の JS の動き：注記の位置、プレビューで本文・読みが残るか、保存と枠の操作、無視・画像のページ、校正の字の拡大と印（25件）
 cd src-tauri && cargo tauri dev    # Mac 版を動かす
 ```
 - GitHub Actions（.github/workflows）：test は push のたびに Linux・Windows で上の3か所のテストと check_ui.mjs・test_ui.mjs（手で動かすと macOS も）。engine（手動）は Windows・Linux 用のエンジンパックを作って、それぞれの OS で入れて動かす。build（手動・v のタグ）は Windows・Linux のアプリを作って成果物に残す。利用者の手元は Intel Mac と Android だけなので、Windows・Linux はここで確かめる。OS で分ける所は cfg で分け、Mac の動きは変えない

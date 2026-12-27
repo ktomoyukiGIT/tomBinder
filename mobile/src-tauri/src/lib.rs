@@ -114,6 +114,12 @@ async fn save_page(
     Ok(summary)
 }
 
+/// ページ一覧から、画像のページ（文字を使わない）にする・やめる
+#[tauri::command]
+async fn set_picture(dir: String, id: String, on: bool) -> Result<library::PageSummary, String> {
+    library::set_picture(Path::new(&dir), &id, on, EDITED_BY)
+}
+
 /// 縦書きのタブ：このページ（段階8の③）
 #[tauri::command]
 async fn page_preview(dir: String, index: usize, edit: library::PageEdit) -> Result<binder::PagePreview, String> {
@@ -226,6 +232,7 @@ pub fn run() {
             open_book,
             load_page,
             save_page,
+            set_picture,
             frame_op,
             page_preview,
             book_text,

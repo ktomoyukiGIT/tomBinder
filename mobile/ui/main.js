@@ -471,19 +471,42 @@ function renderGrid() {
     n++;
     const c = document.createElement("div");
     const done = p.status === "確認済み";
-    c.className = "pcard" + (done ? " done" : "") + (p.ready ? "" : " noocr") + (p.conflicts ? " conflict" : "");
+    c.className = "pcard" + (done ? " done" : "") + (p.picture ? " pic" : "") + (p.ready ? "" : " noocr") + (p.conflicts ? " conflict" : "");
     c.dataset.i = i;
     c.innerHTML = `
-      <div class="th"><img alt=""><span class="st">${done ? "✓" : p.ready ? "未確認" : "未OCR"}</span>${p.conflicts ? '<span class="cf-badge">食い違い</span>' : ""}</div>
+      <div class="th"><img alt=""><span class="st">${p.picture ? "画像" : done ? "✓" : p.ready ? "未確認" : "未OCR"}</span>${p.conflicts ? '<span class="cf-badge">食い違い</span>' : ""}</div>
       <div class="cap">${i + 1}${p.low ? ` <span class="low">低${p.low}</span>` : ""}${p.flags ? ` <span class="flg">印${p.flags}</span>` : ""}</div>`;
     if (p.reocr != null) c.querySelector(".th").insertAdjacentHTML("beforeend", '<span class="ro-badge">OCRし直す</span>');
     const img = c.querySelector("img");
     img.dataset.src = imageUrl(p.image, "thumb");
     thumbObserver.observe(img);
     c.onclick = () => (p.conflicts ? openConflict(i) : openEditor(i));
+    onLongPress(c, () => pageSheet(i));
     grid.append(c);
   });
   $("bk-empty").hidden = n > 0;
+}
+
+/** ページを長押ししたときのメニュー */
+function pageSheet(i) {
+  const p = BOOK.pages[i];
+  sheet(
+    [
+      { label: "開く", act: () => (p.conflicts ? openConflict(i) : openEditor(i)) },
+      { label: "このページは画像（文字を使わない）", on: p.picture, disabled: !p.ready || p.conflicts > 0, act: () => togglePicture(i) },
+    ],
+    `${i + 1}ページ`
+  );
+}
+/** ページ一覧から、画像のページにする・やめる */
+async function togglePicture(i) {
+  const p = BOOK.pages[i];
+  try {
+    updatePageSummary(await invoke("set_picture", { dir: BOOK.dir, id: p.id, on: !p.picture }));
+    renderGrid();
+  } catch (e) {
+    toast(String(e), 4000);
+  }
 }
 
 for (const b of document.querySelectorAll("#bk-filter button")) {

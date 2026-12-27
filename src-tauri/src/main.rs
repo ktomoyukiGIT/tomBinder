@@ -454,6 +454,12 @@ async fn save_page(dir: String, id: String, edit: library::PageEdit) -> Result<l
     library::save_page(&PathBuf::from(dir), &id, edit, "Mac")
 }
 
+/// ページ一覧から、画像のページ（文字を使わない）にする・やめる
+#[tauri::command]
+async fn set_picture(dir: String, id: String, on: bool) -> Result<library::PageSummary, String> {
+    library::set_picture(&PathBuf::from(dir), &id, on, "Mac")
+}
+
 /// 枠の操作（足す・分ける・まとめる。段階9）。結果を返すだけで、ファイルは変えない（保存はふつうの save_page で）
 #[tauri::command]
 async fn frame_op(dir: String, id: String, op: tombinder_core::frames::FrameOp, lines: Vec<convert::Line>) -> Result<tombinder_core::frames::FrameOut, String> {
@@ -720,6 +726,7 @@ fn main() {
             open_book,
             load_page,
             save_page,
+            set_picture,
             frame_op,
             conflict_view,
             resolve_conflict,

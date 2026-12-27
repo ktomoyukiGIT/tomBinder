@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 /// これ未満の自信度の行を「要確認」として目立たせる
 pub const LOW_CONF: f32 = 0.9;
 /// 行の役割。割注は段階7で追加（⌥⌘6。それまでのキーを変えないよう最後に置く）
-pub const ROLES: &[&str] = &["本文", "見出し", "柱", "ノンブル", "その他", "割注"];
+pub const ROLES: &[&str] = &["本文", "見出し", "柱", "ノンブル", "その他", "割注", crate::convert::IGNORED];
 pub const STATUSES: &[&str] = &["未確認", "確認済み"];
 
 // ───────── 本の一覧 ─────────
@@ -115,6 +115,8 @@ pub struct PageSummary {
     pub flags_todo: usize,
     /// 「OCRし直す」の印（メモ）
     pub reocr: Option<String>,
+    /// 画像のページ（文字を使わない）。行・自信度・ルビ・読み直しの印は数えない
+    pub picture: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -160,6 +162,14 @@ pub fn read_page_full(book: &Book, id: &str) -> Result<Page, String> {
     Ok(page)
 }
 
+/// 本文として読む（書き出し・校正・検索・画像で調べる）。画像のページは、文字のないページにする。
+/// 読むだけのとき用で、ファイルに書き戻すときは read_page_full を使う
+pub fn read_page_text(book: &Book, id: &str) -> Result<Page, String> {
+    let mut page = read_page_full(book, id)?;
+    page.drop_picture_text();
+    Ok(page)
+}
+
 fn summarize(book: &Book, entry: &crate::project::PageEntry, conflicts: usize) -> PageSummary {
     let image = book.images_dir().join(&entry.image).to_string_lossy().into();
     match read_page(book, &entry.id) {
@@ -169,15 +179,16 @@ fn summarize(book: &Book, entry: &crate::project::PageEntry, conflicts: usize) -
             original: entry.original.clone(),
             ready: true,
             status: p.status.clone(),
-            lines: p.lines.len(),
-            low: p.lines.iter().filter(|l| !l.hand && l.conf < LOW_CONF).count(),
-            ruby: p.lines.iter().filter(|l| l.ruby).count(),
-            continues: p.continues,
-            ruby_read: p.ruby_read,
+            lines: p.used_lines().len(),
+            low: p.used_lines().iter().filter(|l| !l.hand && l.role != crate::convert::IGNORED && l.conf < LOW_CONF).count(),
+            ruby: p.used_lines().iter().filter(|l| l.ruby).count(),
+            continues: p.continues && !p.picture,
+            ruby_read: p.ruby_read || p.picture, // 画像のページのルビは読まない
             conflicts,
-            flags: p.lines.iter().filter(|l| l.flag.is_some()).count(),
-            flags_todo: p.lines.iter().filter(|l| l.flag.is_some() && l.cands.is_none()).count(),
+            flags: p.used_lines().iter().filter(|l| l.flag.is_some()).count(),
+            flags_todo: p.used_lines().iter().filter(|l| l.flag.is_some() && l.cands.is_none()).count(),
             reocr: p.reocr.clone(),
+            picture: p.picture,
         },
         Err(_) => PageSummary {
             id: entry.id.clone(),
@@ -194,6 +205,7 @@ fn summarize(book: &Book, entry: &crate::project::PageEntry, conflicts: usize) -
             flags: 0,
             flags_todo: 0,
             reocr: None,
+            picture: false,
         },
     }
 }
@@ -278,10 +290,16 @@ pub struct PageEdit {
     /// 読まない領域（段階9、2026-11-15）。「この領域を行にする」で除いたときだけ送る。送られてこなければ変えない
     #[serde(default)]
     pub marks: Option<Vec<crate::convert::Mark>>,
+    /// 画像のページか。送られてこなければ変えない
+    #[serde(default)]
+    pub picture: Option<bool>,
 }
 
 /// 画面からの変更をページに当てはめる（保存とプレビューで共通）
 pub fn apply_edit(page: &mut Page, edit: PageEdit) -> Result<(), String> {
+    if let Some(p) = edit.picture {
+        page.picture = p;
+    }
     if edit.lines.iter().any(|e| e.src.is_some()) {
         return apply_frames(page, edit);
     }
@@ -423,16 +441,30 @@ pub fn save_page(dir: &Path, id: &str, edit: PageEdit, by: &str) -> Result<PageS
     page_summary_of(&book, id)
 }
 
+/// ページ一覧から、画像のページにする・やめる。確かめる文字がないので確認済みにし、やめたら未確認に戻す
+pub fn set_picture(dir: &Path, id: &str, on: bool, by: &str) -> Result<PageSummary, String> {
+    let book = Book::open(dir)?;
+    let mut page = read_page_full(&book, id)?;
+    if page.picture != on {
+        page.picture = on;
+        page.status = if on { "確認済み" } else { "未確認" }.into();
+        page.edited_at = Some(crate::project::now_string());
+        page.edited_by = Some(by.into());
+        write_page(&book, id, &page)?;
+    }
+    page_summary(dir, id)
+}
+
 // ───────── 読み直しの印（2026-11-14） ─────────
 
-/// 「読み直す」の印があって、まだ読み直していない行（ページの id → 行の番号）
+/// 「読み直す」の印があって、まだ読み直していない行（ページの id → 行の番号）。画像のページは除く
 pub fn flagged_lines(dir: &Path) -> Result<Vec<(String, Vec<usize>)>, String> {
     let book = Book::open(dir)?;
     let mut out = Vec::new();
     for e in &book.project.pages {
         let Ok(p) = read_page(&book, &e.id) else { continue };
         let ls: Vec<usize> =
-            p.lines.iter().enumerate().filter(|(_, l)| l.flag.is_some() && l.cands.is_none()).map(|(i, _)| i).collect();
+            p.used_lines().iter().enumerate().filter(|(_, l)| l.flag.is_some() && l.cands.is_none()).map(|(i, _)| i).collect();
         if !ls.is_empty() {
             out.push((e.id.clone(), ls));
         }
@@ -573,7 +605,7 @@ mod tests {
         let le = |t: &str, joins: bool, blank: Option<u8>| LineEdit {
             text: t.into(), role: "本文".into(), indent: false, joins: Some(joins), flag: None, src: None, base: None, was: None, blank,
         };
-        let edit = PageEdit { status: "未確認".into(), continues: true, lines: vec![le("あ", true, Some(2)), le("い", true, None)], order: None, reocr: None, marks: None };
+        let edit = PageEdit { status: "未確認".into(), continues: true, lines: vec![le("あ", true, Some(2)), le("い", true, None)], order: None, reocr: None, marks: None, picture: None };
         apply_edit(&mut page, edit).unwrap();
         assert_eq!((page.lines[0].blank, page.lines[0].joins), (2, Some(false)));
         // 最後の行の空行は送られてこなかったので残り、次のページには続かない
@@ -777,6 +809,7 @@ mod tests {
             order: None,
             reocr: None,
             marks: None,
+            picture: None,
         };
         let s = save_page(&dir, "0001", edit, "Mac").unwrap();
         assert_eq!(s.status, "確認済み");
@@ -788,7 +821,7 @@ mod tests {
         assert!(p.lines[0].indent && p.lines[0].ruby && p.continues);
 
         // 行数が違う・不正な値は拒否
-        let bad = PageEdit { status: "確認済み".into(), continues: false, lines: vec![], order: None, reocr: None, marks: None };
+        let bad = PageEdit { status: "確認済み".into(), continues: false, lines: vec![], order: None, reocr: None, marks: None, picture: None };
         assert!(save_page(&dir, "0001", bad, "Mac").is_err());
         let bad = PageEdit {
             status: "途中".into(),
@@ -797,6 +830,7 @@ mod tests {
             order: None,
             reocr: None,
             marks: None,
+            picture: None,
         };
         assert!(save_page(&dir, "0001", bad, "Mac").is_err());
         // 並びが不正なら拒否
@@ -807,6 +841,7 @@ mod tests {
             order: Some(vec![1]),
             reocr: None,
             marks: None,
+            picture: None,
         };
         assert!(save_page(&dir, "0001", bad, "Mac").is_err());
 

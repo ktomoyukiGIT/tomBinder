@@ -71,7 +71,8 @@
       </span>
       <span id="ed-orig" class="path"></span>
       <button id="ed-reocr-flag" class="flag-tag" hidden title="押すと印を外す"></button>
-      <button id="ed-status" class="status-btn push" title="未確認／確認済みを切り替え"></button>
+      <button id="ed-picture" class="ghost small push" title="表紙・口絵など。このページの文字を書き出し・校正・検索に使わず、書き出しには［＃図（ファイル名）入る］の印だけ入れる（もう一度押すと戻る。文字は消えない）">このページは画像</button>
+      <button id="ed-status" class="status-btn" title="未確認／確認済みを切り替え"></button>
       <button id="ed-done-next" class="small" title="確認済みにして次へ（⌘↵）">確認済みにして次へ</button>
       <span id="ed-save" class="save-state"></span>
     </div>
@@ -90,6 +91,7 @@
           <button id="ed-zoom-in" class="ghost small" title="拡大（⌘＋）">＋</button>
           <button id="ed-hideframes" class="ghost small" title="枠を隠して画像の字を見やすくする（⇧⌘H）">枠を隠す</button>
           <button id="ed-frame" class="ghost small" title="行の枠を直す：空いたところをドラッグで足す・取っ手で大きさ・⌥クリックで分ける・⌫で消す（⌥⌘F）">枠を直す</button>
+          <button id="ed-ignore" class="ghost small" title="図の中の字など、本文に入れない所をドラッグで囲む（枠を1つずつクリックでも。もう一度で戻す）">ここは無視</button>
           <span id="ed-frame-bar" class="frame-bar" hidden>
             <button id="fr-split" class="ghost small" title="選んだ枠を分ける（枠の上で⌥クリックでも）">分ける</button>
             <button id="fr-merge" class="ghost small" title="⇧クリックで選んだ行の枠を1つにまとめる">まとめる</button>
@@ -98,7 +100,7 @@
             <span id="fr-hint" class="note inline"></span>
           </span>
           <span class="legend" id="ed-legend" hidden>
-            <i class="lg body"></i>本文 <i class="lg head"></i>見出し <i class="lg wari"></i>割注 <i class="lg other"></i>柱など
+            <i class="lg body"></i>本文 <i class="lg head"></i>見出し <i class="lg wari"></i>割注 <i class="lg other"></i>柱など <i class="lg skip"></i>無視
             <i class="lg low"></i>自信度低 <i class="lg mark"></i>読まない領域 <i class="lg brk"></i>改行
           </span>
         </div>
@@ -146,6 +148,7 @@
             <button data-a="chapfig" class="ghost small" title="章（目次の項目）・章扉・図（挿絵）とキャプション・ページの左右中央">章・図▾</button>
           </span>
         </div>
+        <div id="ed-picnote" class="picnote" hidden>画像のページ：書き出しには、文字の代わりに図の印だけ入ります（もう一度押すと戻ります）</div>
         <div id="ed-lines" class="ed-lines"></div>
         <div id="ed-wide" class="ed-wide" hidden>
           <div class="ed-wide-head">

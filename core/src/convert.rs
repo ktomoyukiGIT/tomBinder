@@ -42,6 +42,29 @@ pub struct Page {
     /// 校正（proof.rs）で「これは正しい」とした箇所の印（proof::Issue の key）。次から一覧に出さない。ないときは省く
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub proof_ok: Vec<String>,
+    /// 画像のページ（表紙・口絵など）。行はそのまま残し、書き出し・通し読み・校正・検索では文字のないページとして扱う。
+    /// ないときは省く
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub picture: bool,
+}
+
+impl Page {
+    /// 本文として使う行（画像のページなら、なし）
+    pub fn used_lines(&self) -> &[Line] {
+        if self.picture {
+            &[]
+        } else {
+            &self.lines
+        }
+    }
+
+    /// 画像のページなら、行と領域を空にする。本文として読むだけのとき用（このあとファイルに書かないこと）
+    pub fn drop_picture_text(&mut self) {
+        if self.picture {
+            self.lines.clear();
+            self.marks.clear();
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -814,6 +837,7 @@ pub fn convert_xml(xml: &str, image_name: &str) -> Result<Page, String> {
         blank_read: true,
         rules_seen: Vec::new(),
         proof_ok: Vec::new(),
+        picture: false,
     };
     sync_last_join(&mut page);
     fix_split_dashes(&mut page);
@@ -822,9 +846,12 @@ pub fn convert_xml(xml: &str, image_name: &str) -> Result<Page, String> {
 
 // ───────── 行の「つながる」スイッチ（joins、段階4） ─────────
 
-/// 書き出しで除く行（柱・ノンブル）
+/// 役割「無視」（図の中の字・扉の飾りなど、本文に入れない行）
+pub const IGNORED: &str = "無視";
+
+/// 書き出しで除く行（柱・ノンブル・無視）
 pub fn is_skipped_role(role: &str) -> bool {
-    role == "柱" || role == "ノンブル"
+    role == "柱" || role == "ノンブル" || role == IGNORED
 }
 
 /// ページの最後の行（柱・ノンブルを除く）。この行の joins は continues と同じ意味
@@ -1327,6 +1354,7 @@ mod tests {
             blank_read: false,
             rules_seen: Vec::new(),
             proof_ok: Vec::new(),
+            picture: false,
         };
         assert!(!fill_blanks(&mut page) && page.blank_read && page.lines.iter().all(|l| l.blank == 0));
         page.status = "未確認".into();
@@ -1402,6 +1430,7 @@ mod tests {
             blank_read: false,
             rules_seen: Vec::new(),
             proof_ok: Vec::new(),
+            picture: false,
         };
         assert!(fix_warichu_order(&mut page));
         let order: Vec<String> = page.lines.iter().map(|l| l.text.chars().take(2).collect()).collect();

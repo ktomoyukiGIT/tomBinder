@@ -18,6 +18,7 @@ $("ed-back").onclick = backToList;
 $("ed-prev").onclick = () => gotoPage(ED.idx - 1);
 $("ed-next").onclick = () => gotoPage(ED.idx + 1);
 $("ed-status").onclick = toggleStatus;
+$("ed-picture").onclick = () => setPicture(!ED.page?.picture);
 function setContinues(v) {
   if (!ED.page) return;
   ED.page.continues = v;

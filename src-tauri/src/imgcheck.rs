@@ -54,7 +54,7 @@ pub fn run(settings: &Settings, dir: &Path, cancel: &AtomicBool, progress: impl 
     let mut jobs = Vec::new();
     let checks = imgcheck::load(&book);
     // カタカナの語が何回出るかは、本全体で数える
-    let all: Vec<_> = book.project.pages.iter().filter_map(|e| crate::library::read_page_full(&book, &e.id).ok()).collect();
+    let all: Vec<_> = book.project.pages.iter().filter_map(|e| crate::library::read_page_text(&book, &e.id).ok()).collect();
     let counts = imgcheck::katakana_counts(all.iter());
     drop(all);
     for id in imgcheck::todo(&book) {

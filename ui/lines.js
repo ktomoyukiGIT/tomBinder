@@ -2,16 +2,19 @@
 // どちらの版の editor.js にもある ED（ED.page・ED.sel・ED.anchor・ED.lastIdx・ED.lastSaved）を使う。画面には触らない。
 // ui/ が元で、Android 版へはビルドの前に mobile/ui/ へ写す（aozora.js と同じ。mobile の tauri.conf.json）。
 
+/** 本文に入れない行の役割（図の中の字・扉の飾りなど）。書き出し・校正・検索に出ない */
+const IGNORED = "無視";
+
 /** 役割 → 画面の色分けの名前 */
 function roleClass(r) {
-  return r === "本文" ? "body" : r === "見出し" ? "head" : r === "割注" ? "wari" : "other";
+  return r === "本文" ? "body" : r === "見出し" ? "head" : r === "割注" ? "wari" : r === IGNORED ? "skip" : "other";
 }
 
 // ───────── 行のつながり（joins） ─────────
 
-/** 柱・ノンブルの行（つながり・範囲の注記の対象にしない） */
+/** 柱・ノンブル・無視の行（つながり・範囲の注記の対象にしない） */
 function isSkipped(l) {
-  return l.role === "柱" || l.role === "ノンブル";
+  return l.role === "柱" || l.role === "ノンブル" || l.role === IGNORED;
 }
 /** ページの最後の行（柱・ノンブルを除く）。この行の joins は continues と同じ */
 function lastTextIdx() {

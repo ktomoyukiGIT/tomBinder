@@ -8,7 +8,7 @@ function rowClass(l, i) {
     "ln r-" + roleClass(l.role) +
     (isLow(l) ? " low" : "") +
     (l.ruby ? " ruby" : "") +
-    (l.role === "柱" || l.role === "ノンブル" ? " dim" : "") +
+    (isSkipped(l) ? " dim" : "") +
     (i === ED.sel ? " sel" : "") +
     (inRange(i) ? " inrange" : "") +
     (l.flag != null ? " flagged" : "") +
@@ -49,7 +49,7 @@ function refreshJoins() {
     refreshLineSvg(i);
   });
 }
-/** 行 i の前の行（柱・ノンブルを除く）のスイッチを合わせる（行頭の地付きで「末尾へ」の表示が変わるため） */
+/** 行 i の前の行（柱・ノンブル・無視を除く）のスイッチを合わせる（行頭の地付きで「末尾へ」の表示が変わるため） */
 function refreshJoinBefore(i) {
   const ls = ED.page.lines;
   let k = i - 1;
@@ -310,6 +310,7 @@ function fillRoleTag(tag, l) {
 // ───────── 行の役割・字下げ（段階6：メニュー・右クリックから） ─────────
 
 function setRole(i, r) {
+  if (r === IGNORED && ED.page?.lines[i]) return ignoreLine(i); // 選んだ行をまとめて。もう一度で本文に戻す
   const l = ED.page?.lines[i];
   if (!l || !ROLES.includes(r) || l.role === r) return;
   l.role = r;
@@ -380,7 +381,7 @@ function lineContextMenu(i, e) {
     { sep: true },
     { id: "reocr_line", label: "この行を読み直す" },
     { sep: true },
-    { id: "frame_mode", label: "枠を直す", checked: !!(window.FR && FR.on) },
+    { id: "frame_mode", label: "枠を直す", checked: !!(window.FR && FR.on && !FR.ignore) },
     { id: "frame_split", label: "枠を分ける…" },
     ...(ED.anchor != null && ED.anchor !== ED.sel ? [{ id: "frame_merge", label: "選んだ行の枠をまとめる" }] : []),
     { id: "frame_delete", label: ED.anchor != null && ED.anchor !== ED.sel ? "選んだ行（枠）を消す" : "この行（枠）を消す" },

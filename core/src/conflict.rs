@@ -63,6 +63,8 @@ pub struct Version {
     pub status: String,
     pub continues: bool,
     pub lines: usize,
+    /// 画像のページ（文字を使わない）か
+    pub picture: bool,
     /// 読めなかったとき（壊れたファイル）
     pub error: Option<String>,
 }
@@ -123,6 +125,7 @@ fn read_version(path: &Path, current: bool) -> (Version, Option<Page>) {
                 status: p.status.clone(),
                 continues: p.continues,
                 lines: p.lines.len(),
+                picture: p.picture,
                 error: None,
             },
             Some(p),
@@ -137,6 +140,7 @@ fn read_version(path: &Path, current: bool) -> (Version, Option<Page>) {
                 status: String::new(),
                 continues: false,
                 lines: 0,
+                picture: false,
                 error: Some(e),
             },
             None,

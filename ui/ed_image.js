@@ -85,7 +85,7 @@ function lineGroup(i) {
   g.append(t);
   g.addEventListener("click", (e) => {
     e.stopPropagation();
-    if (window.FR && FR.eatClick) return; // 枠を動かした直後（段階9）
+    if (window.FR && (FR.eatClick || FR.ignore)) return; // 枠を動かした直後（段階9）・「ここは無視」の間（frames.js で受ける）
     if (e.shiftKey) extendRange(i, "image-nofocus");
     else selectLine(i, window.FR && FR.on ? "image-nofocus" : "image"); // 枠を直している間は入力欄に移らない（⌫で枠を消せるように）
   });

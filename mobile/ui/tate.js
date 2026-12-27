@@ -64,7 +64,9 @@ async function refreshPreview(scroll) {
   const frag = AZ.renderParas(r.paras, {
     mark: (piece) => previewMark(piece.page),
     piece: (piece, span) => {
-      if (piece.page === ED.idx) {
+      if (piece.line == null) {
+        span.classList.add(piece.page === ED.idx ? "cur" : "ctx"); // 画像のページの印
+      } else if (piece.page === ED.idx) {
         span.classList.add("cur");
         span.dataset.i = piece.line;
         // 押すとその行を選ぶ。選んでいる行をもう一度押すと、エディタのその行へ

@@ -2,7 +2,7 @@
 //!
 //! - 検索の形：文字列（text）と括弧の対（pair。開き・閉じの組を、中身はそのままで別の組に）
 //! - 半角・全角を区別しない（初期値）：全角の英数字・記号（！〜～）と全角の空白を半角に見て比べる
-//! - 対象は行の text（ocr は変えない）。柱・ノンブルの行は除く
+//! - 対象は行の text（ocr は変えない）。柱・ノンブル・無視の行と、画像のページは除く
 //! - 本の規則（project.json の rules）：未確認のページを開いたとき（取り込んだばかりのページも）と、
 //!   読み直しの候補に当てる。ページごとに当てた規則を覚え（rules_seen）、同じ規則は二度当てない
 
@@ -189,7 +189,7 @@ pub fn find(dir: &Path, q: &Query) -> Result<Vec<Hit>, String> {
     let book = Book::open(dir)?;
     let mut out = Vec::new();
     for (index, e) in book.project.pages.iter().enumerate() {
-        let Ok(page) = crate::library::read_page_full(&book, &e.id) else { continue };
+        let Ok(page) = crate::library::read_page_text(&book, &e.id) else { continue };
         if q.todo_only && page.status == "確認済み" {
             continue;
         }

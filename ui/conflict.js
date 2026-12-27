@@ -68,7 +68,7 @@ const CF = (() => {
       const info = v.error
         ? `<div class="cf-err">${esc(v.error)}</div>`
         : `<div class="cf-meta">直した日時：<b>${esc(when)}</b></div>
-           <div class="cf-meta">直した場所：<b>${esc(v.edited_by || "不明")}</b>・${esc(v.status)}・${v.lines}行${v.continues ? "・次頁へ続く" : ""}</div>`;
+           <div class="cf-meta">直した場所：<b>${esc(v.edited_by || "不明")}</b>・${esc(v.status)}・${v.lines}行${v.picture ? "・画像のページ" : ""}${v.continues ? "・次頁へ続く" : ""}</div>`;
       c.innerHTML = `<div class="cf-vh"><span class="cf-letter">${LETTERS[k]}</span>${esc(versionLabel(v, k).slice(2))}</div>${info}
         <div class="cf-file">${esc(v.file)}</div>`;
       const b = mk("button", "cf-keep", `${LETTERS[k]}を残す`);

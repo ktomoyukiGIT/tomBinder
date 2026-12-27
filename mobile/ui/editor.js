@@ -3,7 +3,7 @@
 // どちらのタブでも選んでいる行は同じ。変更は少し待ってから自動で保存（edited_by "Android"）。
 // 行のつながり（joins・continues）の扱いは Mac 版（ui/editor.js）と同じ。
 
-const ROLES = ["本文", "見出し", "柱", "ノンブル", "その他", "割注"];
+const ROLES = ["本文", "見出し", "柱", "ノンブル", "その他", "割注", IGNORED];
 
 const ED = {
   idx: -1, // ページ一覧の何番目か
@@ -23,6 +23,7 @@ const ED = {
   lastInput: null, // 注記を入れる先（最後に使った入力欄）と、そのときの選択範囲
   lastSel: [0, 0],
   hideFrames: false, // 枠を隠すか（段階10①。アプリを閉じるまで。「枠」の間は出す）
+  picBefore: null, // 「画像のページ」にする前の状態（未確認・確認済み）
 };
 try {
   const t = localStorage.getItem("tbm-tab");
@@ -47,6 +48,7 @@ async function loadPageAt(i, keepSel = false) {
   ED.sel = -1;
   ED.anchor = null;
   ED.lastInput = null;
+  ED.picBefore = null;
   if (window.frameReset) frameReset(); // 枠の操作の取り消しの記録（段階9）
   ED.dirty = false;
   ED.page = null;
@@ -63,7 +65,7 @@ async function loadPageAt(i, keepSel = false) {
   // 両方で直したページ（段階8の③）
   renderPageFlag();
   if (ED.page && entry.conflicts) setMsg("このページは Mac と両方で直されていて、食い違いがあります。押すと残すほうを選べます ›", () => openConflict(ED.idx));
-  renderBar();
+  renderPicture();
   $("ed-prev").disabled = i === 0;
   $("ed-next").disabled = i === b.pages.length - 1;
   $("ed-donext").disabled = !ED.page;
@@ -130,6 +132,15 @@ function renderBar() {
   };
   right.append(st);
 }
+
+/** 「画像のページ」の表示：上の説明（押すとやめる）・薄い枠と行 */
+function renderPicture() {
+  const on = !!ED.page?.picture;
+  $("ed-picnote").hidden = !on;
+  $("view-edit").classList.toggle("picture", on);
+  renderBar();
+}
+$("ed-picnote").onclick = () => setPicture(false);
 
 function setSaveState(text, cls = "") {
   const s = $("ed-save");
@@ -297,8 +308,8 @@ function lineGroup(i) {
   g.addEventListener("click", (e) => {
     e.stopPropagation();
     if (window.FR && FR.on) {
-      // 枠を直している間は選ぶだけ（段階9）
-      if (!FR.eatClick && ED.sel !== i) selectLine(i);
+      // 枠を直している間は選ぶだけ（段階9）。「ここは無視」の間は frames.js で受ける
+      if (!FR.ignore && !FR.eatClick && ED.sel !== i) selectLine(i);
       return;
     }
     // 選んでいる枠をもう一度押すと、エディタのその行へ
@@ -442,6 +453,7 @@ function blankSheet(i) {
   sheet([0, 1, 2, 3].map((n) => ({ label: n ? `空行 ${n}行` : "なし", on: (l.blank || 0) === n, act: () => setBlank(i, n) })), `${i + 1}行目の後の空行`);
 }
 function setRole(i, r) {
+  if (r === IGNORED) return ignoreLine(i); // 選んだ行をまとめて。もう一度で本文に戻す
   ED.page.lines[i].role = r;
   syncLastJoin();
   refreshRows();
@@ -687,6 +699,7 @@ function lineSheet(i) {
       { label: l.flag != null ? "「読み直す」の印・メモを直す…" : "「読み直す」の印を付ける…（あとで Mac で読み直す）", act: () => flagLine(i) },
       { label: "枠を直す（足す・分ける・消す・大きさ）…", act: () => frameOpenFor(i) },
       { label: ED.page.reocr != null ? "このページの「OCRし直す」の印…" : "このページに「OCRし直す」の印を付ける…（行が抜けているなど）", act: flagPage },
+      { label: "このページは画像（文字を使わない）", on: !!ED.page.picture, act: () => setPicture(!ED.page.picture) },
       "-",
       ...ROLES.map((r) => ({ label: "役割：" + r, on: l.role === r, act: () => setRole(i, r) })),
       "-",
@@ -900,7 +913,7 @@ function extendRange(i) {
   }
   markRange();
   const r = selRange();
-  toast(`${r[0] + 1}〜${r[1] + 1}行目を選びました。注記の帯の「範囲▾」で囲めます`);
+  toast(`${r[0] + 1}〜${r[1] + 1}行目を選びました。注記の帯の「範囲▾」で囲めます（長押し→「役割：無視」でまとめて無視にも）`);
 }
 
 function focusLine(i) {

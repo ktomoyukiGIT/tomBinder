@@ -1,5 +1,5 @@
 // 行の枠を手で直す操作の、Mac 版と Android 版で同じ部分（段階9、仕様書8章。ui/ が元で、ビルドの前に mobile/ui/ へ写す）：
-// 足す・分ける・まとめる・消す・読まない領域を行にする・位置と大きさ・取り消しと、枠の座標の計算。
+// 足す・分ける・まとめる・消す・無視にする・読まない領域を行にする・位置と大きさ・取り消しと、枠の座標の計算。
 // 帯・取っ手の見た目・ポインタの扱い・読み直し方は、それぞれの frames.js。
 //
 // 操作のたびに、それまでの変更を保存してから行を組み直し、すぐ保存してページを読み直す
@@ -12,7 +12,7 @@
 //   frameReload(sel)       保存したページを読み直して、sel 行目を選ぶ
 //   frameMark(l)           新しくできた行・大きさを直した行の印
 //   frameTextAt(i)         分けるときに、テキストも分ける位置（何文字目か。なければ null）
-//   frameDone(r, read)     保存して読み直したあと（r は操作の結果、read は読み直す行の番号）
+//   frameDone(r, read)     保存して読み直したあと（r は操作の結果、read は読み直す行の番号。無視にしたときは r.ignored）
 //   frameFailed(e)         操作に失敗した
 //   frameUndone()          取り消した
 
@@ -104,7 +104,7 @@ async function frameChange(fn) {
   }
 }
 
-/** i 行目の前の行（柱・ノンブルを除く）の joins を、自動判定し直すようにする */
+/** i 行目の前の行（柱・ノンブル・無視を除く）の joins を、自動判定し直すようにする */
 function frameResetJoinBefore(i) {
   const ls = ED.page.lines;
   let k = i - 1;
@@ -185,6 +185,32 @@ function frameDelete() {
     const ls = ED.page.lines;
     return { sel: ls[Math.min(a, ls.length - 1)] || null, msg: (b > a ? `${b - a + 1}行を` : "") + "消しました（「元に戻す」で戻せます）" };
   });
+}
+
+/** 枠 box の中の行（枠の真ん中が入っているもの）の番号 */
+function linesInBox(box) {
+  const inside = ([x, y, w, h]) => x + w / 2 >= box[0] && x + w / 2 <= box[0] + box[2] && y + h / 2 >= box[1] && y + h / 2 <= box[1] + box[3];
+  return ED.page.lines.flatMap((l, i) => (inside(l.box) ? [i] : []));
+}
+
+/** 行 idxs を「無視」（書き出し・校正・検索に入れない）にする。どれももう無視なら、本文に戻す。
+ *  前の行は、間の行がなくなる（戻る）ので、つなぐ・改行を自動判定し直す */
+function frameIgnore(idxs) {
+  if (!idxs.length) return;
+  return frameChange(async () => {
+    const ls = idxs.map((i) => ED.page.lines[i]);
+    const back = ls.every((l) => l.role === IGNORED);
+    const moved = idxs.filter((i) => isSkipped(ED.page.lines[i]) === back);
+    for (const l of ls) l.role = back ? "本文" : IGNORED;
+    for (const i of moved) frameResetJoinBefore(i);
+    return { ignored: back ? "本文" : IGNORED, msg: back ? `${ls.length}行を本文に戻しました` : `${ls.length}行を無視にしました` };
+  });
+}
+
+/** 役割を「無視」に（もう無視なら本文に戻す）。i が数行の選択の中なら、選んだ行をまとめて */
+function ignoreLine(i) {
+  const [a, b] = inRange(i) ? selRange() : [i, i];
+  return frameIgnore(Array.from({ length: b - a + 1 }, (_, k) => a + k));
 }
 
 /** 読まない領域（marks の k 番目。柱・ノンブル・図版など）を行にする。領域は除く */

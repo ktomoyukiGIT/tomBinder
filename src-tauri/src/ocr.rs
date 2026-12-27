@@ -325,7 +325,7 @@ fn run_book(app: &AppHandle, state: &OcrState, settings: &Settings, book: Book, 
             .project
             .pages
             .iter()
-            .filter(|p| crate::library::read_page(&book, &p.id).map_or(false, |pg| !pg.ruby_read))
+            .filter(|p| crate::library::read_page(&book, &p.id).map_or(false, |pg| !pg.ruby_read && !pg.picture))
             .map(|p| p.id.clone())
             .collect();
         if !ids.is_empty() {

@@ -80,7 +80,10 @@ async function refreshPreview(scroll) {
   const frag = AZ.renderParas(r.paras, {
     mark: (piece) => previewMark(piece.page),
     piece: (piece, span) => {
-      if (piece.page === ED.idx) {
+      if (piece.line == null) {
+        span.title = "画像のページの印（書き出しに入ります）";
+        span.classList.add(piece.page === ED.idx ? "cur" : "ctx");
+      } else if (piece.page === ED.idx) {
         span.classList.add("cur");
         span.dataset.i = piece.line;
         span.title = `${piece.line + 1}行目`;

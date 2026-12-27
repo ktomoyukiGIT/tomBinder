@@ -12,8 +12,8 @@
 //   ed_tools.js：上の帯・キー・開いたときの表示の初期化（最後に読み込む）
 // index.html でこの順に読み込む。読み込みのときに動く処理があるので、順を入れ替えない
 
-// 割注は段階7で追加（⌥⌘6。それまでのキーを変えないよう最後に置く）
-const ROLES = ["本文", "見出し", "柱", "ノンブル", "その他", "割注"];
+// 割注（⌥⌘6）・無視（⌥⌘7）はあとから足したもの。それまでのキーを変えないよう最後に置く
+const ROLES = ["本文", "見出し", "柱", "ノンブル", "その他", "割注", IGNORED];
 
 const ED = {
   idx: -1, // ページ一覧の何番目か
@@ -38,6 +38,7 @@ const ED = {
   hideFrames: false, // 枠を隠すか（段階10①。アプリを閉じるまで覚える。「枠を直す」の間は出す）
   anchor: null, // 範囲の選択の起点（段階7。⇧クリック・⇧↑↓で数行を選ぶ。null なら1行だけ）
   keepAnchor: false,
+  picBefore: null, // 「画像のページ」にする前の状態（未確認・確認済み）
 };
 try {
   if (localStorage.getItem("tb-ed-view") === "tate") ED.view = "tate";
@@ -74,6 +75,7 @@ async function loadPageAt(i) {
   ED.idx = i;
   ED.sel = -1;
   ED.anchor = null;
+  ED.picBefore = null;
   if (window.frameReset) frameReset(); // 枠の操作の取り消しの記録（段階9）
   if (ED.locked) {
     // OCRし直している途中でほかのページへ移った（そのページは終わるまで「未OCR」として出る）
@@ -106,11 +108,12 @@ async function loadPageAt(i) {
   img.src = imageUrl(entry.image, "full");
 
   const ready = !!ED.page;
-  for (const id of ["ed-status", "ed-done-next"]) $(id).disabled = !ready;
+  for (const id of ["ed-status", "ed-done-next", "ed-picture", "ed-ignore"]) $(id).disabled = !ready;
   for (const bt of document.querySelectorAll("#ed-annot button")) bt.disabled = !ready;
   $("ed-ruby-all").hidden = !ready || !ED.page.lines.some((l) => l.rubies && l.rubies.length);
   $("ed-empty").hidden = ready;
   renderReocrFlag();
+  renderPicture();
   if (!ready) {
     $("ed-empty").textContent = "このページはまだOCRされていません。";
     $("ed-lines").replaceChildren();
@@ -147,9 +150,18 @@ function renderHeader() {
   const done = p.status === "確認済み";
   $("ed-status").textContent = done ? "✓ 確認済み" : "未確認";
   $("ed-status").className = "status-btn " + (done ? "done" : "todo");
+  const skip = p.lines.filter((l) => l.role === IGNORED).length;
   const low = p.lines.filter(isLow).length;
   const ruby = p.lines.filter((l) => l.ruby).length;
   const changed = p.lines.filter((l) => l.text !== l.ocr).length;
   $("ed-summary").textContent =
-    `${p.lines.length}行・自信度低 ${low}・ルビ ${ruby}` + (changed ? `・修正 ${changed}` : "");
+    `${p.lines.length}行・自信度低 ${low}・ルビ ${ruby}` + (changed ? `・修正 ${changed}` : "") + (skip ? `・無視 ${skip}` : "");
+}
+
+/** 「画像のページ」の表示：上の帯のボタン・右の説明・薄い枠と行 */
+function renderPicture() {
+  const on = !!ED.page?.picture;
+  $("ed-picture").classList.toggle("on", on);
+  $("ed-picnote").hidden = !on;
+  document.querySelector("#view-edit .ed-body").classList.toggle("picture", on);
 }

@@ -4,7 +4,8 @@
 // editor.js の ED・renderSvg・selectLine・reocrLines などを使う
 
 var FR = {
-  on: false, // 「枠を直す」の間
+  on: false, // 「枠を直す」か「ここは無視」の間
+  ignore: false, // 「ここは無視」の間（囲んだ行・押した行を無視にする）
   undo: [], // 操作の前の行（取り消し用。ページを移ると消える）
   drag: null, // 描く・動かす・大きさを変える途中
   split: null, // 分ける位置を選んでいる途中 { i, axis, at }
@@ -22,11 +23,14 @@ function frameReset() {
   frameHint();
 }
 
-function frameMode(on) {
+function frameMode(on, ignore = false) {
   FR.on = on;
+  FR.ignore = on && ignore;
   FR.split = null;
-  $("ed-frame").classList.toggle("on", on);
+  $("ed-frame").classList.toggle("on", on && !ignore);
+  $("ed-ignore").classList.toggle("on", FR.ignore);
   $("ed-frame-bar").hidden = !on;
+  for (const id of ["fr-split", "fr-merge", "fr-del"]) $(id).hidden = FR.ignore;
   $("ed-stage").classList.toggle("framing", on);
   applyFrameVis(); // 枠を隠していても、直している間は出す（段階10①）
   if (on && ED.view === "tate") setEdView("img");
@@ -41,7 +45,9 @@ function frameHint(text) {
   if (!h) return;
   h.textContent =
     text ??
-    (FR.split
+    (FR.ignore
+      ? "本文に入れない所をドラッグで囲むか、枠をクリック（もう一度で戻す・Escで終わる）"
+      : FR.split
       ? keyLabel("区切りの位置をクリック（⇧で向きを変える・Escでやめる）")
       : keyLabel("空いたところをドラッグで足す・取っ手で大きさ・⌥クリックで分ける・⌫で消す"));
   frameButtons();
@@ -72,7 +78,7 @@ function frameDecorate() {
   const box = FR.drag?.box || nb || (l && l.box);
   if (FR.drag?.box) g.append(svgEl("rect", { x: box[0], y: box[1], width: box[2], height: box[3], class: "fr-ghost", "vector-effect": "non-scaling-stroke" }));
   if (nb && !FR.drag) g.append(svgEl("rect", { x: nb[0], y: nb[1], width: nb[2], height: nb[3], class: "fr-ghost", "vector-effect": "non-scaling-stroke" }));
-  if (l && !FR.split && (!FR.drag || FR.drag.kind !== "draw")) {
+  if (l && !FR.split && !FR.ignore && (!FR.drag || FR.drag.kind !== "draw")) {
     const hs = 9 / s; // 取っ手の大きさ（画面で 9px）
     const [x, y, w, h] = box;
     const pts = {
@@ -113,7 +119,8 @@ function frameUndone() {
 }
 
 /** 保存したあと：足した・分けた・大きさを直した枠を読み直す */
-async function frameDone(_r, read) {
+async function frameDone(r, read) {
+  if (r.ignored) setSaveState(`${r.ignored}にしました`, "ok"); // 長い知らせは、上の帯のボタンを動かしてしまう
   if (!read.length) return;
   if (engineOk) await reocrLines(read);
   else setSaveState("OCRエンジンがないので、足した枠には「読み直す」の印を付けました", "ok");
@@ -142,7 +149,9 @@ async function frameReload(sel) {
   syncLastJoin();
   renderHeader();
   renderSvg();
+  const top = $("ed-lines").scrollTop;
   renderLines();
+  $("ed-lines").scrollTop = top;
   $("ed-ruby-all").hidden = !p.lines.some((l) => l.rubies && l.rubies.length);
   if (sel >= 0 && sel < p.lines.length) selectLine(sel, "image-nofocus");
   if (ED.view === "tate") refreshPreview(false);
@@ -164,7 +173,7 @@ function frameMark(l) {
 function frameStartSplit(i = ED.sel) {
   const l = ED.page?.lines[i];
   if (!l) return;
-  if (!FR.on) frameMode(true);
+  if (!FR.on || FR.ignore) frameMode(true);
   if (ED.sel !== i) selectLine(i, "image-nofocus");
   FR.split = { i, axis: isVert(l.box) ? "x" : "y", at: null };
   frameDecorate();
@@ -204,6 +213,13 @@ $("ed-svg").addEventListener(
     }
     const h = e.target.dataset?.h;
     const hit = frameHit(e);
+    if (FR.ignore) {
+      // 本文に入れない所：どこから引いても囲む。動かさずに離したら、その枠だけ
+      e.preventDefault();
+      FR.drag = { kind: "draw", p0: p, hit, orig: null, box: null, moved: false, mark: null };
+      $("ed-svg").setPointerCapture(e.pointerId);
+      return;
+    }
     if (e.altKey && hit >= 0) {
       e.preventDefault();
       e.stopPropagation();
@@ -252,6 +268,14 @@ function frameDragEnd(e) {
   try {
     $("ed-svg").releasePointerCapture(e.pointerId);
   } catch (_) {}
+  if (FR.ignore) {
+    frameDecorate();
+    if (e.type === "pointercancel") return;
+    const idxs = d.box ? linesInBox(d.box) : d.hit >= 0 ? [d.hit] : [];
+    if (idxs.length) frameIgnore(idxs);
+    else if (d.box) setSaveState("行がありません", "");
+    return;
+  }
   if (!d.moved || !d.box) {
     frameDecorate();
     if (d.kind === "draw" && d.mark != null) {
@@ -295,6 +319,8 @@ document.addEventListener(
         frameDecorate();
         frameHint();
       } else frameMode(false);
+    } else if (FR.ignore) {
+      return; // 「ここは無視」の間は、枠を消す・動かすキーは効かせない
     } else if ((e.key === "Backspace" || e.key === "Delete") && !cmd && ED.sel >= 0) {
       e.preventDefault();
       e.stopPropagation();
@@ -323,7 +349,8 @@ document.addEventListener(
 
 // ───────── ボタン ─────────
 
-$("ed-frame").onclick = () => frameMode(!FR.on);
+$("ed-frame").onclick = () => frameMode(!FR.on || FR.ignore);
+$("ed-ignore").onclick = () => ED.page && frameMode(!FR.ignore, true);
 $("fr-split").onclick = () => frameStartSplit();
 $("fr-merge").onclick = () => frameMerge();
 $("fr-del").onclick = () => frameDelete();

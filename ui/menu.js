@@ -47,7 +47,9 @@ function menuStateNow() {
   set("status", pg, pg && ED.page.status === "確認済み");
   // 行の枠を手で直す（段階9）
   const multi = !!line && ED.anchor != null && ED.anchor !== ED.sel;
-  set("frame_mode", pg, FR.on);
+  set("frame_mode", pg, FR.on && !FR.ignore);
+  set("frame_ignore", pg, FR.ignore);
+  set("picture", pg, pg && ED.page.picture);
   set("frame_split", !!line && !FR.busy);
   set("frame_merge", multi && !FR.busy);
   set("frame_delete", !!line && !FR.busy);
@@ -154,7 +156,9 @@ const MENU_ACTIONS = {
   line_up: () => moveSel(-1),
   line_down: () => moveSel(1),
   reocr_page: () => reocrPage(),
-  frame_mode: () => ED.page && frameMode(!FR.on),
+  frame_mode: () => ED.page && frameMode(!FR.on || FR.ignore),
+  frame_ignore: () => ED.page && frameMode(!FR.ignore, true),
+  picture: () => ED.page && setPicture(!ED.page.picture),
   frame_split: () => frameStartSplit(),
   frame_merge: () => frameMerge(),
   frame_delete: () => frameDelete(),

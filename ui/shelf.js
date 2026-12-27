@@ -184,7 +184,7 @@ function renderGrid() {
     img.alt = "";
     img.dataset.src = imageUrl(p.image, "thumb");
     thumbObserver.observe(img);
-    th.append(img, el("span", "badge " + statusClass(p.status), p.status === "確認済み" ? "✓ 確認済み" : p.status));
+    th.append(img, el("span", "badge " + (p.picture ? "pic" : statusClass(p.status)), p.picture ? "画像" : p.status === "確認済み" ? "✓ 確認済み" : p.status));
     // 両方で直したページ（Syncthing の食い違い。段階8の③）：押すと残すほうを選ぶ
     if (p.conflicts) {
       const cb = el("span", "badge conflict", "食い違い");
@@ -199,7 +199,8 @@ function renderGrid() {
     const cap = el("div", "cap");
     cap.append(el("b", null, String(i + 1)), el("span", "path", p.original));
     const meta = el("div", "meta");
-    if (p.ready) {
+    if (p.picture) meta.append(el("span", null, "文字を使わない"));
+    else if (p.ready) {
       meta.append(el("span", null, `${p.lines}行`));
       if (p.low) meta.append(el("span", "m-low", `低${p.low}`));
       if (p.ruby) meta.append(el("span", "m-ruby", `ルビ${p.ruby}`));
@@ -219,6 +220,8 @@ function renderGrid() {
         items: [
           { id: "page_open", label: "開く" },
           ...(p.conflicts ? [{ id: "page_conflict", label: "食い違いを選ぶ…" }] : []),
+          { sep: true },
+          { id: "page_picture", label: "このページは画像（文字を使わない）", checked: p.picture, enabled: p.ready && !p.conflicts },
           { sep: true },
           { id: "page_reocr", label: p.ready ? "このページをOCRし直す…" : "このページをOCR", enabled: !running },
         ],
@@ -359,7 +362,19 @@ window.pageAction = (id) => {
   if (id === "page_open") return window.openEditor(pageCtx);
   if (id === "page_conflict") return openConflict(pageCtx);
   if (id === "page_reocr") return ocrPages([book.pages[pageCtx].id]);
+  if (id === "page_picture") return togglePicture(pageCtx);
 };
+/** ページ一覧から、画像のページにする・やめる */
+async function togglePicture(i) {
+  const p = book.pages[i];
+  try {
+    window.updatePageSummary(await invoke("set_picture", { dir: book.dir, id: p.id, on: !p.picture }));
+    renderGrid();
+  } catch (e) {
+    $("book-msg").hidden = false;
+    $("book-msg").textContent = String(e);
+  }
+}
 $("btn-book-ocr").onclick = () => ocrPages([]);
 
 // ───────── 読み直しの印（2026-11-14） ─────────

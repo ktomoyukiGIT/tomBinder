@@ -1,10 +1,10 @@
 //! 結合と書き出し（段階4、仕様書5.3・6章）
-//! 柱・ノンブルを除き、行の joins とページの continues で行・ページをつなぎ、
+//! 柱・ノンブル・無視の行と画像のページを除き、行の joins とページの continues で行・ページをつなぎ、
 //! 段落の頭（indent）に全角スペースを入れて、青空文庫形式のテキストにする。
 
 use crate::convert::{fill_joins, is_skipped_role, last_text_line, Page};
-use crate::library::read_page_full;
-use crate::project::Book;
+use crate::library::{read_page_full, read_page_text};
+use crate::project::{Book, PageEntry};
 use crate::ruby::{is_kanji, is_variation};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -238,13 +238,15 @@ struct Builder {
     paras: Vec<Para>,
     cur: Option<Para>,
     wari: Option<Wari>,
+    /// 段落の途中にはさまった画像のページの印。文を切らないように、その段落を閉じたあとに置く
+    held: Vec<Para>,
     unchecked: usize,
     not_ready: usize,
 }
 
 impl Builder {
     fn new() -> Self {
-        Builder { paras: Vec::new(), cur: None, wari: None, unchecked: 0, not_ready: 0 }
+        Builder { paras: Vec::new(), cur: None, wari: None, held: Vec::new(), unchecked: 0, not_ready: 0 }
     }
 
     fn close(&mut self) {
@@ -259,6 +261,7 @@ impl Builder {
             Some(mut p) => {
                 p.blank = blank;
                 self.paras.push(p);
+                self.paras.append(&mut self.held);
             }
             None if blank > 0 => {
                 if let Some(p) = self.paras.iter_mut().rev().find(|p| !p.text().is_empty()) {
@@ -307,7 +310,36 @@ impl Builder {
         }
     }
 
-    /// 1ページ分を足す（page が None なら未OCR）
+    /// 画像のページ：文字の代わりに、［＃図（元のファイル名）入る］の印を1行置く（SoraEPUB の図の注記と同じ形）
+    fn add_picture(&mut self, pi: usize, name: &str) {
+        let open = self.cur.is_some();
+        let note = Para {
+            kind: "注記".into(),
+            pieces: vec![Piece { page: pi, line: None, text: format!("［＃図（{name}）入る］"), page_start: !open }],
+            blank: 0,
+        };
+        match self.cur.as_mut() {
+            // 前のページの文が次のページへ続いている：ここには境目の印だけ
+            Some(p) => {
+                p.pieces.push(Piece { page: pi, line: None, text: String::new(), page_start: true });
+                self.held.push(note);
+            }
+            None => self.paras.push(note),
+        }
+    }
+
+    /// 本の1ページを足す
+    fn add_entry(&mut self, pi: usize, entry: &PageEntry, page: Option<&Page>) {
+        match page {
+            Some(p) if p.picture => {
+                self.unchecked += usize::from(p.status != "確認済み");
+                self.add_picture(pi, &entry.original);
+            }
+            _ => self.add_page(pi, page),
+        }
+    }
+
+    /// 1ページ分の文字を足す（page が None なら未OCR）
     fn add_page(&mut self, pi: usize, page: Option<&Page>) {
         let mut page_start = true;
         match page {
@@ -417,7 +449,7 @@ impl Builder {
 
 /// ページを読む（joins のない古いページは補う）
 fn read_filled(book: &Book, id: &str) -> Option<Page> {
-    read_page_full(book, id).ok().map(|mut p| {
+    read_page_text(book, id).ok().map(|mut p| {
         fill_joins(&mut p);
         p
     })
@@ -427,7 +459,7 @@ fn read_filled(book: &Book, id: &str) -> Option<Page> {
 pub fn build_book(book: &Book) -> BookText {
     let mut b = Builder::new();
     for (pi, entry) in book.project.pages.iter().enumerate() {
-        b.add_page(pi, read_filled(book, &entry.id).as_ref());
+        b.add_entry(pi, entry, read_filled(book, &entry.id).as_ref());
     }
     let (paras, unchecked, not_ready) = b.finish();
     BookText {
@@ -460,6 +492,7 @@ pub fn page_preview(dir: &Path, index: usize, edit: crate::library::PageEdit) ->
     let entry = entries.get(index).ok_or_else(|| format!("ページ {} がありません", index + 1))?;
     let mut page = read_page_full(&book, &entry.id)?;
     crate::library::apply_edit(&mut page, edit)?;
+    page.drop_picture_text();
 
     let mut pages: Vec<(usize, Option<Page>)> = Vec::new();
     for k in (index.saturating_sub(3)..index).rev() {
@@ -481,7 +514,7 @@ pub fn page_preview(dir: &Path, index: usize, edit: crate::library::PageEdit) ->
     }
     let mut b = Builder::new();
     for (k, p) in &pages {
-        b.add_page(*k, p.as_ref());
+        b.add_entry(*k, &entries[*k], p.as_ref());
     }
     let (paras, _, _) = b.finish();
     let (from, to) = trim_range(&paras, index);
@@ -499,7 +532,7 @@ pub fn page_preview(dir: &Path, index: usize, edit: crate::library::PageEdit) ->
             continue;
         }
         if let Ok(p) = serde_json::from_str::<Page>(&raw) {
-            for l in p.lines.iter().filter(|l| !crate::convert::is_skipped_role(&l.role)) {
+            for l in p.used_lines().iter().filter(|l| !crate::convert::is_skipped_role(&l.role)) {
                 carry_ranges(&l.text, &mut stack);
             }
         }
@@ -744,6 +777,37 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// 画像のページの印：前の文が続いているときは、文を切らずにその段落のあとへ。見出しや範囲の注記の前では、その前に
+    #[test]
+    fn picture_marks() {
+        let page = |lines: &[String], continues: bool| -> Page {
+            serde_json::from_str(&format!(r#"{{"image":"x","size":[600,1000],"status":"確認済み","continues":{continues},"marks":[],"lines":[{}]}}"#, lines.join(","))).unwrap()
+        };
+        let body = |t: &str, joins: bool| line([400, 100, 20, 800], t, "本文", false, Some(joins));
+        let mut picture = page(&[], false);
+        picture.picture = true;
+        let entry = |n: &str| PageEntry { id: "0001".into(), image: "0001.jpg".into(), original: n.into() };
+        let build = |pages: &[(&str, &Page)]| -> BookText {
+            let mut b = Builder::new();
+            for (i, (n, p)) in pages.iter().enumerate() {
+                b.add_entry(i, &entry(n), Some(p));
+            }
+            let (paras, unchecked, not_ready) = b.finish();
+            BookText { title: "題".into(), author: "".into(), paras, pages: pages.len(), unchecked, not_ready }
+        };
+        let (p1, p2) = (page(&[body("朝から雨が降って", true)], true), page(&[body("いた。", false), body("［＃ここから２字下げ］次の段落。", false)], false));
+        let bt = build(&[("cover.jpg", &picture), ("1.jpg", &p1), ("e1.jpg", &picture), ("e2.jpg", &picture), ("2.jpg", &p2), ("back.jpg", &picture)]);
+        assert_eq!(
+            to_aozora(&bt),
+            "題\n\n［＃図（cover.jpg）入る］\n朝から雨が降っていた。\n［＃図（e1.jpg）入る］\n［＃図（e2.jpg）入る］\n［＃ここから２字下げ］\n次の段落。\n［＃図（back.jpg）入る］\n"
+        );
+        // ページの境目の印は、どのページにも1つずつ、ページの順に
+        let starts: Vec<usize> = bt.paras.iter().flat_map(|p| &p.pieces).filter(|x| x.page_start).map(|x| x.page).collect();
+        assert_eq!(starts, [0, 1, 2, 3, 4, 5]);
+        // 文が続いたまま本が終わっても、印は残る
+        assert!(to_aozora(&build(&[("1.jpg", &p1), ("e1.jpg", &picture)])).ends_with("降って\n［＃図（e1.jpg）入る］\n"));
+    }
+
     #[test]
     fn carry() {
         let mut st = Vec::new();
@@ -829,6 +893,7 @@ mod tests {
             blank_read: true,
             rules_seen: Vec::new(),
             proof_ok: Vec::new(),
+            picture: false,
         };
         // ｜親文字 がページをまたぐルビ（2026-11-18）：つないだ行に「｜」を足さない
         let r1 = page(vec![mk("話は「｜遠い昔", true, 0, 500)], true);

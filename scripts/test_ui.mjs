@@ -206,14 +206,14 @@ function editor({ failSave = false } = {}) {
     ED, invoke, clearTimeout, setTimeout,
     FR: { undo: [], busy: false },
     currentBook: () => ({ dir: "/本", pages: [{ id: "0001" }] }),
-    updatePageSummary() {}, setSaveState() {}, saveFailed: (e) => said.push("保存" + e),
+    updatePageSummary() {}, setSaveState() {}, renderPicture: () => said.push("画像の表示"), markDirty: () => (ED.dirty = true), saveFailed: (e) => said.push("保存" + e),
     frameBusy() {}, frameReady() {}, frameUndone: () => said.push("取り消し"), frameFailed: (e) => said.push(String(e)),
     frameReload: async (sel) => void (ED.sel = sel),
     frameMark: (l) => ((l._base = true), l),
     frameTextAt: () => null,
     frameDone: (r, read) => said.push([r.msg, [...read]]),
   };
-  const f = runInNewContext(`${code}\n;({ flushSave, frameAdd, frameSplit, frameMerge, frameDelete, frameFromMark, frameSetBox, frameUndo, frameDragBox, frameClip, frameCaretAt })`, env);
+  const f = runInNewContext(`${code}\n;({ flushSave, frameAdd, frameSplit, frameMerge, frameDelete, frameFromMark, frameSetBox, frameUndo, frameDragBox, frameClip, frameCaretAt, frameIgnore, ignoreLine, linesInBox, setPicture, isLow, roleClass })`, env);
   return { ...f, ED, FR: env.FR, saved, said, state, srcs: () => saved.at(-1).lines.map((l) => l.src) };
 }
 
@@ -257,6 +257,57 @@ test("枠の操作の取り消しで、行と領域が元に戻る", async () =>
   assert.equal(e.saved.at(-1).marks.length, 2);
   assert.equal(e.FR.undo.length, 0);
   assert.equal(e.FR.busy, false);
+});
+
+test("ここは無視：囲んだ行をまとめて。前の行のつながりを判定し直し、もう一度で本文に戻る", async () => {
+  const e = editor();
+  const roles = () => e.saved.at(-1).lines.map((l) => l.role);
+  // 枠の真ん中が入っている行だけ（x=50 と x=20 の2行）
+  assert.deepEqual([...e.linesInBox([15, 30, 60, 40])], [1, 2]);
+  assert.deepEqual([...e.linesInBox([0, 0, 10, 10])], []);
+  await e.frameIgnore([1]);
+  assert.deepEqual(roles(), ["本文", "無視", "本文"]);
+  assert.deepEqual(e.srcs(), [0, 1, 2], "行はそのまま残る");
+  assert.equal(e.saved.at(-1).lines[0].joins, null, "前の行のつながりは判定し直す");
+  assert.equal(e.roleClass("無視"), "skip");
+  assert.equal(e.isLow({ role: "無視", conf: 0.1, text: "あ" }), false);
+  // 一部だけ無視のときは、全部を無視に。全部が無視なら、本文に戻す
+  await e.frameIgnore([1, 2]);
+  assert.deepEqual(roles(), ["本文", "無視", "無視"]);
+  await e.frameIgnore([1, 2]);
+  assert.deepEqual(roles(), ["本文", "本文", "本文"]);
+  await e.frameUndo();
+  assert.deepEqual(roles(), ["本文", "無視", "無視"]);
+});
+
+test("ここは無視：選んだ範囲の中の行なら範囲ごと、外の行ならその行だけ", async () => {
+  const e = editor();
+  Object.assign(e.ED, { sel: 1, anchor: 0 });
+  await e.ignoreLine(1);
+  assert.deepEqual(e.saved.at(-1).lines.map((l) => l.role), ["無視", "無視", "本文"]);
+  Object.assign(e.ED, { sel: 1, anchor: 0 });
+  await e.ignoreLine(2);
+  assert.deepEqual(e.saved.at(-1).lines.map((l) => l.role), ["無視", "無視", "無視"]);
+});
+
+test("このページは画像：確認済みになり、やめると行も状態も元に戻る", async () => {
+  const e = editor();
+  e.ED.picBefore = null;
+  e.setPicture(true);
+  assert.equal(e.ED.page.status, "確認済み");
+  assert.equal(await e.flushSave(), true);
+  assert.deepEqual([e.saved.at(-1).picture, e.saved.at(-1).lines.length], [true, 3]);
+  e.setPicture(true); // 同じなら何もしない
+  assert.equal(e.said.length, 1);
+  e.setPicture(false);
+  await e.flushSave();
+  assert.deepEqual([e.saved.at(-1).picture, e.saved.at(-1).status], [false, "未確認"]);
+  // もとから確認済みなら、確認済みのまま
+  e.ED.page.status = "確認済み";
+  e.setPicture(true);
+  e.setPicture(false);
+  assert.equal(e.ED.page.status, "確認済み");
+  await e.flushSave();
 });
 
 test("保存できないときは、直した内容を「未保存」のまま持ち、枠の操作もしない", async () => {
